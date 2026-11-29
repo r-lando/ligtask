@@ -1,12 +1,14 @@
 import HistoryScreen from './pages/HistoryScreen'
 import AssessmentResultsScreen from './pages/AssessmentResultsScreen'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import Sidebar, { type Screen } from './components/Sidebar'
-import type { AssessmentFinding } from './types/assessment'
+import type { AssessmentCheckCategory, AssessmentDetail, AssessmentFinding, AssessmentHistoryItem } from './types/assessment'
 import RealFindingDetailScreen from './pages/FindingDetailScreen'
 import {
   assessGitHubRepository,
   uploadRepository,
+  getAssessments,
+  getAssessment,
   getPendingJob,
   waitForAssessment,
   type AssessmentJob,
@@ -16,6 +18,8 @@ type AssessmentInput =
   | {
       type: 'GITHUB'
       repositoryUrl: string
+      token?: string
+      requiresToken?: boolean
     }
   | {
       type: 'ZIP'
@@ -48,18 +52,17 @@ function Button({ children, onClick, variant = 'primary', size = 'md', style: ex
 
   const variants: Record<string, React.CSSProperties> = {
     primary: {
-      background: hover ? '#6d28d9' : 'linear-gradient(135deg, #7c3aed, #6d28d9)',
+      background: hover ? 'var(--accent-purple-light)' : 'var(--accent-purple)',
       color: '#fff',
-      boxShadow: hover ? '0 0 20px rgba(124,58,237,0.4)' : '0 0 12px rgba(124,58,237,0.2)',
     },
     secondary: {
       background: hover ? 'var(--bg-surface-3)' : 'var(--bg-surface-2)',
-      color: '#e2e8f0',
+      color: '#20182e',
       border: '1px solid var(--border-strong)',
     },
     ghost: {
       background: 'transparent',
-      color: hover ? '#a78bfa' : '#64748b',
+      color: hover ? '#6534b6' : '#5f556e',
     },
   }
 
@@ -101,7 +104,7 @@ function CheckIcon({ checked = true }: { checked?: boolean }) {
     }}>
       {checked && (
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-          <path d="M2 5L4 7L8 3" stroke="#22c55e" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M2 5L4 7L8 3" stroke="#206944" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
     </div>
@@ -110,126 +113,148 @@ function CheckIcon({ checked = true }: { checked?: boolean }) {
 
 // ─── Screen 1: Home ──────────────────────────────────────────────────────────
 
-function HomeScreen({ navigate }: { navigate: (s: Screen) => void }) {
-  const features = [
-    {
-      icon: (
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#7c3aed" strokeWidth="1.5">
-          <rect x="2" y="3" width="16" height="14" rx="2" />
-          <path d="M7 7h6M7 10h4M7 13h2" strokeLinecap="round" />
-        </svg>
-      ),
-      color: '#7c3aed',
-      title: 'Repository-Aware',
-      desc: 'Analyzes source code, dependencies, files, and configuration files for comprehensive security coverage.',
-    },
-    {
-      icon: (
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#22c55e" strokeWidth="1.5">
-          <path d="M10 2L17 5.5V10C17 14.1 13.8 17.8 10 19C6.2 17.8 3 14.1 3 10V5.5L10 2Z" />
-          <path d="M7 10L9 12L13 8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      ),
-      color: '#22c55e',
-      title: 'Privacy-Preserving',
-      desc: 'Repository contents are processed temporarily and automatically deleted after assessment. Source code is not permanently stored.',
-    },
-    {
-      icon: (
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#f97316" strokeWidth="1.5">
-          <path d="M10 2l2.5 5.5L18 8.5l-4 4L15 18l-5-2.5L5 18l1-5.5-4-4 5.5-.5L10 2z" />
-        </svg>
-      ),
-      color: '#f97316',
-      title: 'Actionable Insights',
-      desc: 'Get clear vulnerability reports with severity levels and recommended mitigations.',
-    },
-  ]
+function HomeScreen({ navigate, openAssessment }: { navigate: (s: Screen) => void; openAssessment: (id: string) => void }) {
+  const [history, setHistory] = useState<AssessmentHistoryItem[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    getAssessments().then(
+      data => { if (active) setHistory(data.assessments) },
+      () => { if (active) setFailed(true) },
+    )
+    return () => { active = false }
+  }, [attempt])
+
+  const latest = history?.[0]
+  const recent = history?.slice(1, 5) ?? []
+  const severityCounts = (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO', 'UNKNOWN'] as const)
+    .map(severity => ({ severity, count: latest?.severity_summary?.[severity] ?? 0 }))
+    .filter(({ count }) => count > 0)
+  const dateLabel = (scan: AssessmentHistoryItem) =>
+    new Date(scan.completed_at ?? scan.created_at).toLocaleDateString(undefined, {
+      month: 'short', day: 'numeric', year: 'numeric',
+    })
 
   return (
-    <div className="home-layout" style={{ display: 'flex', flex: 1, minHeight: '100vh' }}>
-      <div style={{ flex: 1, padding: 'var(--page-padding, 48px 56px)', display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: 560 }}>
-        <h1 style={{
-          fontSize: 42, fontWeight: 800, lineHeight: 1.15,
-          color: '#e2e8f0', margin: '0 0 8px',
-          letterSpacing: '-0.03em',
-        }}>
-          Secure Your Code.<br />Protect Your Projects.
-        </h1>
-        <h2 style={{
-          fontSize: 28, fontWeight: 700, margin: '0 0 24px',
-          background: 'linear-gradient(90deg, #7c3aed, #3b82f6)',
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-        }}>
-          TALGED
-        </h2>
-        <p style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.7, margin: '0 0 40px', maxWidth: 420 }}>
-          TALGED is a security assessment platform for web application repositories that uses rule-based static code analysis to identify potential vulnerabilities in your web application repositories.
-        </p>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 48 }}>
-          {features.map((f) => (
-            <div key={f.title} style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-              <div style={{
-                width: 40, height: 40, borderRadius: 10, flexShrink: 0,
-                background: `rgba(${f.color === '#7c3aed' ? '124,58,237' : f.color === '#22c55e' ? '34,197,94' : '249,115,22'},0.1)`,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}>
-                {f.icon}
-              </div>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0', marginBottom: 4 }}>{f.title}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>{f.desc}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <Button size="lg" onClick={() => navigate('repo')} style={{ alignSelf: 'flex-start' }}>
-          Start New Assessment
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M3 8h10M9 4l4 4-4 4" />
-          </svg>
-        </Button>
-
-        <p style={{ marginTop: 16, fontSize: 12, color: 'var(--text-muted)' }}>
-          Begin by submitting your repository for assessment.
-        </p>
-      </div>
-
-      <div style={{
-        flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        position: 'relative', overflow: 'hidden',
-      }}>
-        <div style={{
-          position: 'absolute', inset: 0,
-          background: 'radial-gradient(ellipse at 60% 50%, rgba(124,58,237,0.12) 0%, transparent 70%)',
-        }} />
-        <div style={{
-          width: 280, height: 280,
-          background: 'linear-gradient(135deg, rgba(124,58,237,0.2), rgba(59,130,246,0.15))',
-          borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          border: '1px solid rgba(124,58,237,0.2)',
-          boxShadow: '0 0 80px rgba(124,58,237,0.15)',
-        }}>
-          <div style={{
-            width: 180, height: 180,
-            background: 'linear-gradient(135deg, rgba(124,58,237,0.3), rgba(59,130,246,0.2))',
-            borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            border: '1px solid rgba(124,58,237,0.3)',
-          }}>
-            <svg width="80" height="80" viewBox="0 0 80 80" fill="none">
-              <path d="M40 5L70 20V38C70 56 57 70 40 76C23 70 10 56 10 38V20L40 5Z"
-                fill="rgba(124,58,237,0.2)" stroke="rgba(124,58,237,0.6)" strokeWidth="2" />
-              <path d="M40 18L58 27V38C58 49.5 50.5 59.5 40 63C29.5 59.5 22 49.5 22 38V27L40 18Z"
-                fill="rgba(59,130,246,0.15)" stroke="rgba(59,130,246,0.5)" strokeWidth="1.5" />
-              <path d="M30 40L37 47L52 33" stroke="#a78bfa" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+    <div className="home-layout">
+      <section className="workspace-intro">
+        <div className="workspace-intro-copy">
+          <h1>Repository assessments</h1>
+          <p>Scan a GitHub repository or upload a ZIP to review potential security issues.</p>
+          <div className="workspace-actions">
+            <Button onClick={() => navigate('repo')}>New assessment</Button>
+            <Button variant="secondary" onClick={() => navigate('history')}>Scan history</Button>
           </div>
         </div>
-      </div>
+        <div className="workspace-art" aria-hidden="true">
+          <svg viewBox="0 0 280 174" fill="none" focusable="false">
+            <rect x="45" y="29" width="172" height="119" rx="14" fill="#d3c6f8" transform="rotate(-7 45 29)" />
+            <rect x="34" y="34" width="177" height="118" rx="14" fill="#fcfaff" stroke="#b8a6df" />
+            <path d="M35 61h175" stroke="#ded3f4" />
+            <circle cx="49" cy="48" r="3" fill="#7746d2" /><circle cx="60" cy="48" r="3" fill="#ac91df" /><circle cx="71" cy="48" r="3" fill="#d5c4f1" />
+            <path d="m73 82-12 10 12 10m28-20 12 10-12 10m-9-23-10 26" stroke="#6836c6" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M127 84h53m-53 13h37M61 121h91m-91 12h65" stroke="#d2c1ed" strokeWidth="5" strokeLinecap="round" />
+            <circle cx="200" cy="107" r="31" fill="#eae0fd" stroke="#6335be" strokeWidth="6" />
+            <path d="m222 130 21 21" stroke="#6335be" strokeWidth="10" strokeLinecap="round" />
+            <path d="M187 98h26m-26 9h26m-26 9h16" stroke="#9272d1" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+        </div>
+      </section>
+      {latest ? (
+        <section className="workspace-latest" aria-labelledby="latest-assessment-title">
+          <div>
+            <h2 id="latest-assessment-title">Latest assessment</h2>
+            <p className="workspace-repository">{latest.repository_name}</p>
+            <p className="workspace-meta">{dateLabel(latest)} · {latest.status} · {latest.input_type === 'GITHUB' ? 'GitHub' : 'ZIP upload'}</p>
+            <Button onClick={() => openAssessment(latest.assessment_id)}>Open report</Button>
+          </div>
+          <dl className="workspace-counts">
+            <div><dt>Total findings</dt><dd>{latest.consolidated_findings_count.toLocaleString()}</dd></div>
+            <div className="workspace-critical"><dt>Critical</dt><dd>{latest.severity_summary?.CRITICAL ?? 0}</dd></div>
+            <div className="workspace-high"><dt>High</dt><dd>{latest.severity_summary?.HIGH ?? 0}</dd></div>
+            <div><dt>Files assessed</dt><dd>{latest.total_files.toLocaleString()}</dd></div>
+          </dl>
+          {severityCounts.length > 0 && (
+            <div className="workspace-severity">
+              <h3>Findings by severity</h3>
+              <div className="workspace-severity-bar" aria-hidden="true">
+                {severityCounts.map(({ severity, count }) => (
+                  <span key={severity} data-severity={severity} style={{ flexGrow: count }} />
+                ))}
+              </div>
+              <ul>
+                {severityCounts.map(({ severity, count }) => (
+                  <li key={severity} data-severity={severity}><strong>{count}</strong> {severity.toLowerCase()}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="workspace-latest" aria-label="Assessment history">
+          <div>
+            <h2>{failed ? 'Assessment history unavailable' : history ? 'Run your first assessment' : 'Loading assessment history'}</h2>
+            <p className="workspace-meta" role="status">
+              {failed ? 'Try loading your saved assessments again.' : history ? 'Submit a GitHub repository or upload a ZIP to start.' : 'Checking for saved assessments…'}
+            </p>
+            {failed ? <Button onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>Try again</Button>
+              : history && <Button onClick={() => navigate('repo')}>Start a scan</Button>}
+          </div>
+        </section>
+      )}
+      {recent.length > 0 && (
+        <section className="workspace-recent" aria-labelledby="recent-assessments-title">
+          <div className="workspace-recent-heading">
+            <h2 id="recent-assessments-title">Recent assessments</h2>
+          </div>
+          <ul>
+            {recent.map(scan => (
+              <li key={scan.assessment_id}>
+                <button type="button" onClick={() => openAssessment(scan.assessment_id)}>
+                  <span className="workspace-recent-source" aria-hidden="true">{scan.input_type === 'GITHUB' ? 'Git' : 'ZIP'}</span>
+                  <span className="workspace-recent-entry"><strong>{scan.repository_name}</strong><span>{dateLabel(scan)} · {scan.status}</span></span>
+                  <span className="workspace-finding-count">{scan.consolidated_findings_count} {scan.consolidated_findings_count === 1 ? 'finding' : 'findings'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section className="workspace-coverage" aria-labelledby="workspace-coverage-title">
+        <h2 id="workspace-coverage-title">What TALGED checks</h2>
+        <dl>
+          <div><dt><CoverageIcon kind="code" />Source code</dt><dd>Potentially unsafe patterns in supported code.</dd></div>
+          <div><dt><CoverageIcon kind="package" />Dependencies</dt><dd>Known advisories for packages in supported npm lockfiles.</dd></div>
+          <div><dt><CoverageIcon kind="key" />Secrets</dt><dd>Patterns that resemble credentials or private keys.</dd></div>
+          <div><dt><CoverageIcon kind="settings" />Configuration</dt><dd>Unsafe settings in supported configuration files.</dd></div>
+        </dl>
+      </section>
+      <section className="workspace-languages" aria-labelledby="workspace-languages-title">
+        <div>
+          <h2 id="workspace-languages-title">Supported languages</h2>
+          <p>Languages covered by TALGED’s bundled source code rules.</p>
+        </div>
+        <ul className="language-grid">
+          <li><span className="language-icon language-js"><img src="/brand/languages/javascript.svg" alt="" width="24" height="24" /></span>JavaScript</li>
+          <li><span className="language-icon language-ts"><img src="/brand/languages/typescript.svg" alt="" width="24" height="24" /></span>TypeScript</li>
+          <li><span className="language-icon language-py"><img src="/brand/languages/python.svg" alt="" width="24" height="24" /></span>Python</li>
+          <li><span className="language-icon language-php"><img src="/brand/languages/php.svg" alt="" width="28" height="24" /></span>PHP</li>
+        </ul>
+      </section>
     </div>
   )
+}
+
+function CoverageIcon({ kind }: { kind: 'code' | 'package' | 'key' | 'settings' }) {
+  const paths = {
+    code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16',
+    package: 'm12 3 9 5v8l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5m-9 5v8M7.5 5.5l9 5',
+    key: 'M14.5 13.5a5 5 0 1 0-4-4L3 17v4h4v-3h3l4.5-4.5ZM17 7h.01',
+    settings: 'M4 6h5m4 0h7M9 3v6M4 12h10m4 0h2m-6-3v6M4 18h3m4 0h9M7 15v6',
+  }
+  return <span className="coverage-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d={paths[kind]} /></svg></span>
 }
 
 // ─── Screen 1.5: About & Privacy ─────────────────────────────────────────────
@@ -238,7 +263,7 @@ function AboutScreen({ navigate }: { navigate: (s: Screen) => void }) {
   const aboutItems = [
     {
       title: 'How It Works',
-      desc: 'Submit a public GitHub repository or a ZIP archive. TALGED runs rule-based static analysis against the source code, dependencies, files, and configuration files, then reports findings by severity.',
+      desc: 'Submit a GitHub repository or a ZIP archive. TALGED runs rule-based static analysis against the source code, dependencies, files, and configuration files, then reports findings by severity.',
     },
     {
       title: 'Assessment Mechanisms',
@@ -254,7 +279,7 @@ function AboutScreen({ navigate }: { navigate: (s: Screen) => void }) {
     <div style={{ flex: 1, padding: 'var(--page-padding, 48px 56px)', overflowY: 'auto' }}>
       <div style={{ maxWidth: 720 }}>
         <h1 style={{
-          fontSize: 28, fontWeight: 800, color: '#e2e8f0',
+          fontSize: 28, fontWeight: 800, color: '#20182e',
           margin: '0 0 6px', letterSpacing: '-0.03em',
         }}>
           About
@@ -266,10 +291,10 @@ function AboutScreen({ navigate }: { navigate: (s: Screen) => void }) {
 
         {aboutItems.map((item) => (
           <Card key={item.title} style={{ padding: 24, marginBottom: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#20182e', marginBottom: 8 }}>
               {item.title}
             </div>
-            <div style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.7 }}>
+            <div style={{ fontSize: 13, color: '#554c65', lineHeight: 1.7 }}>
               {item.desc}
             </div>
           </Card>
@@ -287,19 +312,19 @@ function PrivacyScreen({ navigate }: { navigate: (s: Screen) => void }) {
   const privacyItems = [
     {
       title: 'Temporary Processing',
-      desc: 'Repository contents are processed temporarily during the assessment and are not retained afterwards.',
+      desc: 'TALGED processes repositories temporarily to run assessments.',
     },
     {
       title: 'Automatic Deletion',
       desc: 'Source code and temporary archives are automatically deleted after the assessment completes.',
     },
     {
-      title: 'No Permanent Storage',
-      desc: 'TALGED does not permanently store source code or repository contents for later reuse.',
+      title: 'Saved Reports',
+      desc: 'Saved findings may include short flagged code snippets alongside suggested fixes.',
     },
     {
-      title: 'Public Repositories Only',
-      desc: 'Only public GitHub repositories or self-submitted ZIP archives can be assessed.',
+      title: 'Repository access',
+      desc: 'Private GitHub repositories require a fine-grained token with read access to the selected repository.',
     },
   ]
 
@@ -307,7 +332,7 @@ function PrivacyScreen({ navigate }: { navigate: (s: Screen) => void }) {
     <div style={{ flex: 1, padding: 'var(--page-padding, 48px 56px)', overflowY: 'auto' }}>
       <div style={{ maxWidth: 720 }}>
         <h1 style={{
-          fontSize: 28, fontWeight: 800, color: '#e2e8f0',
+          fontSize: 28, fontWeight: 800, color: '#20182e',
           margin: '0 0 6px', letterSpacing: '-0.03em',
         }}>
           Privacy
@@ -318,10 +343,10 @@ function PrivacyScreen({ navigate }: { navigate: (s: Screen) => void }) {
 
         {privacyItems.map((item) => (
           <Card key={item.title} style={{ padding: 24, marginBottom: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#20182e', marginBottom: 8 }}>
               {item.title}
             </div>
-            <div style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.7 }}>
+            <div style={{ fontSize: 13, color: '#554c65', lineHeight: 1.7 }}>
               {item.desc}
             </div>
           </Card>
@@ -340,11 +365,14 @@ function PrivacyScreen({ navigate }: { navigate: (s: Screen) => void }) {
 function RepositoryScreen({
   navigate,
   onSelectInput,
+  privateRetryUrl,
 }: {
   navigate: (s: Screen) => void
   onSelectInput: (input: AssessmentInput) => void
+  privateRetryUrl: string | null
 }) {
-  const [repoUrl, setRepoUrl] = useState('')
+  const [repoUrl, setRepoUrl] = useState(privateRetryUrl ?? '')
+  const [githubToken, setGithubToken] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
@@ -401,6 +429,10 @@ function RepositoryScreen({
     }
 
     if (trimmedUrl) {
+      if (trimmedUrl === privateRetryUrl && !githubToken.trim()) {
+        setError('Enter a GitHub token to retry this private repository assessment.')
+        return
+      }
       try {
         const parsed = new URL(trimmedUrl)
 
@@ -408,7 +440,7 @@ function RepositoryScreen({
           parsed.protocol !== 'https:' ||
           parsed.hostname !== 'github.com'
         ) {
-          setError('Enter a valid public GitHub repository URL.')
+          setError('Enter a valid GitHub repository URL.')
           return
         }
 
@@ -428,20 +460,21 @@ function RepositoryScreen({
           return
         }
       } catch {
-        setError('Enter a valid public GitHub repository URL.')
+        setError('Enter a valid GitHub repository URL.')
         return
       }
 
       onSelectInput({
         type: 'GITHUB',
         repositoryUrl: trimmedUrl,
+        token: githubToken.trim() || undefined,
       })
       navigate('config')
       return
     }
 
     setError(
-      'Enter a public GitHub repository URL or select a ZIP file.',
+      'Enter a GitHub repository URL or select a ZIP file.',
     )
   }
 
@@ -481,7 +514,7 @@ function RepositoryScreen({
           style={{
             fontSize: 24,
             fontWeight: 700,
-            color: '#e2e8f0',
+            color: '#20182e',
             margin: '0 0 6px',
           }}
         >
@@ -495,7 +528,7 @@ function RepositoryScreen({
             margin: '0 0 36px',
           }}
         >
-          Submit a public GitHub repository or upload a ZIP archive to begin the
+          Submit a GitHub repository or upload a ZIP archive to begin the
           security assessment.
         </p>
 
@@ -520,14 +553,14 @@ function RepositoryScreen({
               style={{
                 fontSize: 13,
                 fontWeight: 600,
-                color: '#e2e8f0',
+                color: '#20182e',
               }}
             >
-              Option 1: Public GitHub Repository
+              Option 1: GitHub Repository
             </span>
           </div>
 
-          <label htmlFor="repository-url" className="field-label">Public GitHub repository URL</label>
+          <label htmlFor="repository-url" className="field-label">GitHub repository URL</label>
           <input
             id="repository-url"
             type="url"
@@ -540,7 +573,7 @@ function RepositoryScreen({
               background: 'var(--bg-surface-2)',
               border: '1px solid var(--border-strong)',
               borderRadius: 8,
-              color: '#e2e8f0',
+              color: '#20182e',
               fontSize: 13,
               fontFamily: "'JetBrains Mono', monospace",
               boxSizing: 'border-box',
@@ -554,8 +587,15 @@ function RepositoryScreen({
               color: 'var(--text-muted)',
             }}
           >
-            Public GitHub repositories are supported. Private repositories are
-            not supported yet.
+            Private repositories require a fine-grained token scoped to the selected repository with Contents set to read-only.
+          </p>
+          <label htmlFor="github-token" className="field-label" style={{ marginTop: 16 }}>GitHub token (private repositories)</label>
+          <input id="github-token" type="password" autoComplete="off" spellCheck={false}
+            maxLength={266} aria-describedby="github-token-note" value={githubToken}
+            onChange={event => setGithubToken(event.target.value)}
+            style={{ width: '100%', padding: '10px 14px', border: '1px solid var(--border-strong)', borderRadius: 8, background: 'var(--bg-surface-2)' }} />
+          <p id="github-token-note" className="chart-caption" style={{ marginTop: 8 }}>
+            Use a short-lived token. TALGED uses it for the download only. Supported dependency checks send package names and versions to OSV. The report is saved to your account.
           </p>
         </Card>
 
@@ -585,7 +625,7 @@ function RepositoryScreen({
               height="18"
               viewBox="0 0 18 18"
               fill="none"
-              stroke="#64748b"
+              stroke="#5f556e"
               strokeWidth="1.5"
             >
               <path
@@ -603,7 +643,7 @@ function RepositoryScreen({
               style={{
                 fontSize: 13,
                 fontWeight: 600,
-                color: '#e2e8f0',
+                color: '#20182e',
               }}
             >
               Option 2: Upload Repository (ZIP)
@@ -645,7 +685,7 @@ function RepositoryScreen({
                 dragging
                   ? '#7c3aed'
                   : selectedFile
-                    ? '#22c55e'
+                    ? '#206944'
                     : 'var(--border-strong)'
               }`,
               borderRadius: 10,
@@ -681,7 +721,7 @@ function RepositoryScreen({
                     height="16"
                     viewBox="0 0 16 16"
                     fill="none"
-                    stroke="#22c55e"
+                    stroke="#206944"
                     strokeWidth="2"
                   >
                     <path
@@ -696,7 +736,7 @@ function RepositoryScreen({
                   style={{
                     margin: 0,
                     fontSize: 13,
-                    color: '#e2e8f0',
+                    color: '#20182e',
                     fontWeight: 600,
                     overflowWrap: 'anywhere',
                     textAlign: 'center',
@@ -723,7 +763,7 @@ function RepositoryScreen({
                   height="32"
                   viewBox="0 0 32 32"
                   fill="none"
-                  stroke="#64748b"
+                  stroke="#5f556e"
                   strokeWidth="1.5"
                 >
                   <path
@@ -741,7 +781,7 @@ function RepositoryScreen({
                   style={{
                     margin: 0,
                     fontSize: 13,
-                    color: '#94a3b8',
+                    color: '#554c65',
                     fontWeight: 500,
                   }}
                 >
@@ -780,7 +820,7 @@ function RepositoryScreen({
               borderRadius: 8,
               border: '1px solid rgba(239,68,68,0.25)',
               background: 'rgba(239,68,68,0.07)',
-              color: '#fca5a5',
+              color: '#a52236',
               fontSize: 12,
             }}
           >
@@ -808,7 +848,7 @@ function RepositoryScreen({
               height="16"
               viewBox="0 0 16 16"
               fill="none"
-              stroke="#a78bfa"
+              stroke="#6534b6"
               strokeWidth="1.5"
               style={{
                 flexShrink: 0,
@@ -823,7 +863,7 @@ function RepositoryScreen({
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: '#a78bfa',
+                  color: '#6534b6',
                   marginBottom: 4,
                 }}
               >
@@ -838,7 +878,7 @@ function RepositoryScreen({
                 }}
               >
                 Repository contents are processed temporarily and automatically
-                deleted after assessment. Source code is not permanently stored.
+                deleted after assessment. Reports may retain short flagged snippets alongside suggested fixes.
               </div>
             </div>
           </div>
@@ -934,7 +974,7 @@ function ScanConfigScreen({
             style={{
               fontSize: 22,
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: '#20182e',
               margin: '0 0 6px',
             }}
           >
@@ -967,7 +1007,7 @@ function ScanConfigScreen({
 
   const repositoryDetails = isGitHub
     ? [
-        ['Input Type', 'Public GitHub Repository'],
+        ['Input Type', 'GitHub Repository'],
         ['Repository', repositoryName],
         ['Repository URL', assessmentInput.repositoryUrl],
       ]
@@ -1019,7 +1059,7 @@ function ScanConfigScreen({
           style={{
             fontSize: 22,
             fontWeight: 700,
-            color: '#e2e8f0',
+            color: '#20182e',
             margin: '0 0 6px',
           }}
         >
@@ -1047,7 +1087,7 @@ function ScanConfigScreen({
             style={{
               fontSize: 12,
               fontWeight: 700,
-              color: '#94a3b8',
+              color: '#554c65',
               letterSpacing: '0.06em',
               textTransform: 'uppercase',
               marginBottom: 18,
@@ -1086,7 +1126,7 @@ function ScanConfigScreen({
               <span
                 style={{
                   fontSize: 12,
-                  color: '#e2e8f0',
+                  color: '#20182e',
                   fontWeight: 500,
                   fontFamily:
                     label === 'Repository URL'
@@ -1111,7 +1151,7 @@ function ScanConfigScreen({
             style={{
               fontSize: 12,
               fontWeight: 700,
-              color: '#94a3b8',
+              color: '#554c65',
               letterSpacing: '0.06em',
               textTransform: 'uppercase',
               marginBottom: 6,
@@ -1159,7 +1199,7 @@ function ScanConfigScreen({
                     style={{
                       fontSize: 12,
                       fontWeight: 600,
-                      color: '#e2e8f0',
+                      color: '#20182e',
                       marginBottom: 3,
                     }}
                   >
@@ -1201,7 +1241,7 @@ function ScanConfigScreen({
               height="16"
               viewBox="0 0 16 16"
               fill="none"
-              stroke="#a78bfa"
+              stroke="#6534b6"
               strokeWidth="1.5"
               style={{
                 flexShrink: 0,
@@ -1216,7 +1256,7 @@ function ScanConfigScreen({
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: '#a78bfa',
+                  color: '#6534b6',
                   marginBottom: 4,
                 }}
               >
@@ -1231,8 +1271,7 @@ function ScanConfigScreen({
                 }}
               >
                 Repository contents are processed in a temporary workspace and
-                automatically deleted after assessment. Source code and
-                repository archives are not permanently stored by TALGED.
+                automatically deleted after assessment. Reports may retain short flagged snippets.
               </div>
             </div>
           </div>
@@ -1275,34 +1314,75 @@ function ScanConfigScreen({
 
 // ─── Screen 4: Assessment in Progress ────────────────────────────────────────
 
+const assessmentStages = [
+  ['preparing', 'Preparing repository', 'Getting the repository files ready for assessment.'],
+  ['profiling', 'Identifying files', 'Identifying languages, dependency lists, and configuration files.'],
+  ['source', 'Checking source code', 'Semgrep is reviewing supported files for potentially unsafe code patterns.'],
+  ['dependencies', 'Checking dependencies', 'Looking for known vulnerabilities in packages listed in supported lockfiles.'],
+  ['secrets', 'Checking for exposed credentials', 'Looking for patterns that resemble credentials or private keys.'],
+  ['configuration', 'Checking configuration', 'Reviewing supported configuration files for potentially unsafe settings.'],
+  ['report', 'Preparing results', 'Combining findings and saving the assessment.'],
+] as const
+
+const mechanismByStage: Record<string, string> = {
+  source: 'sast', dependencies: 'dependency', secrets: 'secret', configuration: 'configuration',
+}
+const outcomeLabels: Record<string, string> = {
+  completed: 'Completed', partial: 'Partial', skipped: 'Skipped', failed: 'Failed', timed_out: 'Timed out',
+}
+
 function ScanningScreen({
   assessmentInput,
+  startedAt,
+  completion,
+  onViewResults,
+  onStartAnother,
+  finishedAt,
   jobStatus,
+  jobStage,
   canRetry,
+  retryNeedsToken,
   error,
   onRetry,
   navigate,
 }: {
   assessmentInput: AssessmentInput | null
+  startedAt: number
+  completion: { id: string; finishedAt: number } | null
+  onViewResults: () => void
+  onStartAnother: () => void
+  finishedAt: number | null
   jobStatus: AssessmentJob['status'] | 'submitting'
+  jobStage: AssessmentJob['stage']
   canRetry: boolean
+  retryNeedsToken: boolean
   error: string
   onRetry: () => void
   navigate: (s: Screen) => void
 }) {
-  const [elapsed, setElapsed] = useState(0)
+  const [elapsed, setElapsed] = useState(() => Math.floor((Date.now() - startedAt) / 1000))
+  const [outcomes, setOutcomes] = useState<AssessmentDetail['mechanism_statuses'] | null>()
+  const completedId = completion?.id
 
   useEffect(() => {
-    if (error) return
+    if (!completedId) return
+    let active = true
+    getAssessment(completedId).then(
+      report => { if (active) setOutcomes(report.mechanism_statuses ?? null) },
+      () => { if (active) setOutcomes(null) },
+    )
+    return () => { active = false }
+  }, [completedId])
 
-    const startedAt = Date.now()
+  useEffect(() => {
+    if (error || completion) return
 
     const timer = window.setInterval(() => {
       setElapsed(Math.floor((Date.now() - startedAt) / 1000))
     }, 1000)
 
     return () => window.clearInterval(timer)
-  }, [error])
+  }, [error, completion, startedAt])
 
   const fmt = (seconds: number) => {
     const minutes = Math.floor(seconds / 60)
@@ -1321,6 +1401,8 @@ function ScanningScreen({
         : 'Resuming assessment'
 
   const reconnecting = Boolean(error && getPendingJob())
+  const stageIndex = jobStatus === 'running' ? assessmentStages.findIndex(([id]) => id === jobStage) : -1
+  const currentStage = assessmentStages[stageIndex]
 
   if (error) {
     return (
@@ -1336,7 +1418,7 @@ function ScanningScreen({
             style={{
               fontSize: 22,
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: '#20182e',
               margin: '0 0 6px',
             }}
           >
@@ -1367,7 +1449,7 @@ function ScanningScreen({
               style={{
                 fontSize: 12,
                 fontWeight: 700,
-                color: '#fca5a5',
+                color: '#a52236',
                 marginBottom: 8,
               }}
             >
@@ -1376,7 +1458,7 @@ function ScanningScreen({
 
             <div
               style={{
-                color: '#94a3b8',
+                color: '#554c65',
                 fontSize: 12,
                 lineHeight: 1.65,
                 overflowWrap: 'anywhere',
@@ -1394,13 +1476,13 @@ function ScanningScreen({
           >
             <Button
               variant="secondary"
-              onClick={() => navigate('repo')}
+              onClick={() => navigate(reconnecting ? 'history' : 'repo')}
             >
-              Change Repository
+              {reconnecting ? 'Back to Scan History' : 'Change Repository'}
             </Button>
 
             <Button onClick={onRetry} disabled={!canRetry}>
-              {reconnecting ? 'Reconnect to assessment' : 'Retry Assessment'}
+              {reconnecting ? 'Reconnect to assessment' : retryNeedsToken ? 'Enter token to retry' : 'Retry Assessment'}
             </Button>
           </div>
         </div>
@@ -1421,11 +1503,11 @@ function ScanningScreen({
           style={{
             fontSize: 22,
             fontWeight: 700,
-            color: '#e2e8f0',
+            color: '#20182e',
             margin: '0 0 6px',
           }}
         >
-          Assessment in Progress
+          {completion ? 'Assessment complete' : 'Assessment in Progress'}
         </h1>
 
         <p
@@ -1435,17 +1517,10 @@ function ScanningScreen({
             margin: '0 0 32px',
           }}
         >
-          TALGED is processing and assessing the selected repository.
+          {completion ? 'Your report is ready to review.' : 'TALGED is processing and assessing the selected repository.'}
         </p>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns:
-              'minmax(0, 1.25fr) minmax(280px, 0.75fr)',
-            gap: 24,
-          }}
-        >
+        <div className="assessment-progress-layout">
           <Card style={{ padding: 28 }}>
             <div
               style={{
@@ -1455,7 +1530,7 @@ function ScanningScreen({
                 marginBottom: 24,
               }}
             >
-              <div
+              {!completion && <div
                 style={{
                   width: 44,
                   height: 44,
@@ -1478,18 +1553,18 @@ function ScanningScreen({
                     animation: 'spin 0.8s linear infinite',
                   }}
                 />
-              </div>
+              </div>}
 
               <div style={{ minWidth: 0 }}>
                 <div
                   style={{
-                    color: '#e2e8f0',
+                    color: '#20182e',
                     fontSize: 14,
                     fontWeight: 700,
                     marginBottom: 4,
                   }}
                 >
-                  Running repository assessment
+                  {completion ? 'Repository assessment finished' : 'Running repository assessment'}
                 </div>
 
                 <div
@@ -1504,81 +1579,43 @@ function ScanningScreen({
               </div>
             </div>
 
-            <div
-              style={{
-                padding: '14px 16px',
-                borderRadius: 10,
-                background: 'var(--bg-surface-2)',
-                border: '1px solid var(--border)',
-                color: 'var(--text-muted)',
-                fontSize: 12,
-                lineHeight: 1.65,
-              }}
-            >
-              {jobStatus === 'submitting'
-                ? 'Submitting your repository for assessment…'
-                : jobStatus === 'queued'
-                  ? 'Your assessment is queued and will start when a scanner is available.'
-                  : 'Your assessment is running. Results will appear when processing completes.'}
-            </div>
-
-            <div
-              style={{
-                marginTop: 20,
-                display: 'grid',
-                gridTemplateColumns:
-                  'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: 10,
-              }}
-            >
-              {ASSESSMENT_CHECKS.map((check) => (
-                <div
-                  key={check.label}
-                  style={{
-                    display: 'flex',
-                    gap: 10,
-                    alignItems: 'flex-start',
-                    padding: '12px 14px',
-                    borderRadius: 9,
-                    background: 'rgba(124,58,237,0.04)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      background: '#7c3aed',
-                      marginTop: 5,
-                      flexShrink: 0,
-                    }}
-                  />
-
-                  <div>
-                    <div
-                      style={{
-                        color: '#cbd5e1',
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {check.label}
-                    </div>
-
-                    <div
-                      style={{
-                        color: '#475569',
-                        fontSize: 12,
-                        lineHeight: 1.45,
-                        marginTop: 2,
-                      }}
-                    >
-                      Included in the assessment pipeline
-                    </div>
-                  </div>
-                </div>
-              ))}
+            <div className="assessment-progress">
+              <div role="status" className="assessment-progress-status">
+                <strong>
+                  {completion ? 'Report ready' : currentStage?.[1] ?? (jobStatus === 'submitting' ? 'Submitting repository'
+                    : jobStatus === 'queued' ? 'Waiting for a scanner' : 'Assessment running')}
+                </strong>
+                <p>{completion ? 'Open the results to see the outcome and coverage of each check.' : currentStage?.[2] ?? (
+                  jobStatus === 'submitting' ? 'Sending your repository details to TALGED.'
+                    : jobStatus === 'queued' ? 'The assessment will start when a scanner is available.'
+                      : 'The scan is running. Detailed step information is unavailable right now.'
+                )}</p>
+                {!completion && currentStage && <p>Step {stageIndex + 1} of {assessmentStages.length}</p>}
+              </div>
+              <progress
+                aria-label="Assessment steps finished"
+                data-complete={completion ? 'true' : undefined}
+                max={assessmentStages.length}
+                value={completion ? assessmentStages.length : currentStage ? stageIndex : undefined}
+              />
+              {(completion || currentStage) && <ol className="assessment-progress-steps">
+                {assessmentStages.map(([id, label], index) => {
+                  const mechanism = mechanismByStage[id]
+                  const outcome = mechanism ? outcomes?.[mechanism]?.status : 'completed'
+                  const statusLabel = completion
+                    ? (outcome && outcomeLabels[outcome]) || (outcomes === undefined ? 'Loading outcome…' : 'Outcome unavailable')
+                    : index < stageIndex ? 'Step ended' : index === stageIndex ? 'In progress' : 'Pending'
+                  return (
+                    <li key={id} aria-current={index === stageIndex ? 'step' : undefined}
+                      data-finished={completion && outcome === 'completed' ? 'true' : undefined}>
+                      <span>{label}</span>
+                      <span>{statusLabel}</span>
+                    </li>
+                  )
+                })}
+              </ol>}
+              {completion && <Button onClick={onViewResults}>View results</Button>}
+              {completion && <Button variant="secondary" onClick={onStartAnother}>Start another assessment</Button>}
             </div>
           </Card>
 
@@ -1611,12 +1648,12 @@ function ScanningScreen({
               <div
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
-                  color: '#e2e8f0',
+                  color: '#20182e',
                   fontSize: 32,
                   fontWeight: 700,
                 }}
               >
-                {fmt(elapsed)}
+                {fmt(Math.max(0, completion ? Math.floor(((finishedAt ?? completion.finishedAt) - startedAt) / 1000) : elapsed))}
               </div>
 
               <div
@@ -1627,7 +1664,7 @@ function ScanningScreen({
                   lineHeight: 1.5,
                 }}
               >
-                After submission, you can reload this tab to reconnect to your assessment.
+                {!completion && 'After submission, you can reload this tab to reconnect to your assessment.'}
               </div>
             </Card>
 
@@ -1641,7 +1678,7 @@ function ScanningScreen({
               <div
                 style={{
                   fontSize: 12,
-                  color: '#a78bfa',
+                  color: '#6534b6',
                   fontWeight: 600,
                   marginBottom: 5,
                 }}
@@ -1657,7 +1694,7 @@ function ScanningScreen({
                 }}
               >
                 Repository contents are processed temporarily and automatically
-                deleted after assessment. Source code is not permanently stored.
+                deleted after assessment. Reports may retain short flagged snippets alongside suggested fixes.
               </div>
             </Card>
           </div>
@@ -1677,12 +1714,14 @@ function getErrorMessage(error: unknown) {
   return 'An unexpected error occurred while processing the assessment.'
 }
 
-export default function App() {
+export default function App({ profile }: { profile: ReactNode }) {
   const [resumeJobId] = useState(getPendingJob)
   const [screen, setScreen] = useState<Screen>(resumeJobId ? 'scanning' : 'home')
+  const [historyCategory, setHistoryCategory] = useState<AssessmentCheckCategory | ''>('')
 
   const [assessmentInput, setAssessmentInput] =
     useState<AssessmentInput | null>(null)
+  const [privateRetryUrl, setPrivateRetryUrl] = useState<string | null>(null)
 
   const [assessmentId, setAssessmentId] =
     useState<string | null>(null)
@@ -1695,18 +1734,29 @@ export default function App() {
 
   const [assessmentRunning, setAssessmentRunning] =
     useState(Boolean(resumeJobId))
+  const [scanStartedAt, setScanStartedAt] = useState(Date.now)
+  const [scanFinishedAt, setScanFinishedAt] = useState<number | null>(null)
+  const [scanCompletion, setScanCompletion] = useState<{ id: string; finishedAt: number } | null>(null)
 
   const [jobStatus, setJobStatus] = useState<AssessmentJob['status'] | 'submitting'>(resumeJobId ? 'queued' : 'submitting')
+  const [jobStage, setJobStage] = useState<AssessmentJob['stage']>(null)
+
+  function updateJobProgress(status: AssessmentJob['status'], stage: AssessmentJob['stage'], job: AssessmentJob) {
+    setJobStatus(status)
+    setJobStage(stage)
+    const startedAt = job.started_at ?? job.created_at
+    if (typeof startedAt === 'number') setScanStartedAt(startedAt * 1000)
+    if (typeof job.finished_at === 'number') setScanFinishedAt(job.finished_at * 1000)
+  }
 
   useEffect(() => {
     const jobId = resumeJobId
     if (!jobId) return
     const controller = new AbortController()
-    waitForAssessment(jobId, setJobStatus, controller.signal)
+    waitForAssessment(jobId, updateJobProgress, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
-        setAssessmentId(result.assessment_id)
-        setScreen('results')
+        setScanCompletion({ id: result.assessment_id, finishedAt: Date.now() })
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setAssessmentError(getErrorMessage(error))
@@ -1718,13 +1768,15 @@ export default function App() {
   }, [resumeJobId])
 
   const navigate = (nextScreen: Screen) => {
-    setScreen(nextScreen)
+    const returnToScan = nextScreen === 'repo' && (assessmentRunning || getPendingJob() || scanCompletion)
+    if (nextScreen === 'repo' && !returnToScan) setPrivateRetryUrl(null)
+    setScreen(returnToScan ? 'scanning' : nextScreen)
   }
 
   const openAssessment = (id: string) => {
+    if (scanCompletion?.id === id) setScanCompletion(null)
     setAssessmentId(id)
     setSelectedFinding(null)
-    setAssessmentError('')
     setScreen('results')
   }
 
@@ -1736,27 +1788,40 @@ export default function App() {
   }
 
   const startAssessment = async () => {
-    if ((!assessmentInput && !getPendingJob()) || assessmentRunning) {
+    let jobId = getPendingJob()
+    if ((!assessmentInput && !jobId) || assessmentRunning) {
+      return
+    }
+    if (!jobId && assessmentInput?.type === 'GITHUB' && assessmentInput.requiresToken) {
+      setPrivateRetryUrl(assessmentInput.repositoryUrl)
+      setScreen('repo')
       return
     }
 
     setAssessmentError('')
+    setScanFinishedAt(null)
+    if (!jobId) setScanStartedAt(Date.now())
     setAssessmentRunning(true)
     setSelectedFinding(null)
     setAssessmentId(null)
     setScreen('scanning')
-    setJobStatus('submitting')
+    setJobStatus(jobId ? 'queued' : 'submitting')
+    setJobStage(null)
 
     try {
-      let jobId = getPendingJob()
       if (!jobId && assessmentInput) {
         const job = assessmentInput.type === 'ZIP'
           ? await uploadRepository(assessmentInput.file)
-          : await assessGitHubRepository(assessmentInput.repositoryUrl)
+          : await assessGitHubRepository(assessmentInput.repositoryUrl, assessmentInput.token)
+        if (assessmentInput.type === 'GITHUB' && assessmentInput.token) {
+          setAssessmentInput({
+            type: 'GITHUB', repositoryUrl: assessmentInput.repositoryUrl, requiresToken: true,
+          })
+        }
         jobId = job.job_id
       }
       if (!jobId) throw new Error('No assessment job was created.')
-      const response = await waitForAssessment(jobId, setJobStatus)
+      const response = await waitForAssessment(jobId, updateJobProgress)
 
       if (!response?.assessment_id) {
         throw new Error(
@@ -1764,12 +1829,10 @@ export default function App() {
         )
       }
 
-      setAssessmentId(response.assessment_id)
+      setScanCompletion({ id: response.assessment_id, finishedAt: Date.now() })
       setAssessmentError('')
-      setScreen('results')
     } catch (error) {
       setAssessmentError(getErrorMessage(error))
-      setScreen('scanning')
     } finally {
       setAssessmentRunning(false)
     }
@@ -1801,6 +1864,7 @@ export default function App() {
           overflowX: 'hidden',
         }}
       >
+        <div className="workspace-account">{profile}</div>
         <div
           key={screen + (screen === 'results' ? String(assessmentId) : '')}
           className="animate-fade-in"
@@ -1811,7 +1875,7 @@ export default function App() {
           }}
         >
           {screen === 'home' && (
-            <HomeScreen navigate={navigate} />
+            <HomeScreen navigate={navigate} openAssessment={openAssessment} />
           )}
 
           {screen === 'about' && (
@@ -1825,8 +1889,10 @@ export default function App() {
           {screen === 'repo' && (
             <RepositoryScreen
               navigate={navigate}
+              privateRetryUrl={privateRetryUrl}
               onSelectInput={(input) => {
                 setAssessmentInput(input)
+                setPrivateRetryUrl(null)
                 setAssessmentError('')
               }}
             />
@@ -1842,8 +1908,19 @@ export default function App() {
 
           {screen === 'scanning' && (
             <ScanningScreen
+              startedAt={scanStartedAt}
+              finishedAt={scanFinishedAt}
+              completion={scanCompletion}
+              onViewResults={() => { if (scanCompletion) openAssessment(scanCompletion.id) }}
+              onStartAnother={() => {
+                setScanCompletion(null)
+                setAssessmentInput(null)
+                setScreen('repo')
+              }}
               jobStatus={jobStatus}
+              jobStage={jobStage}
               canRetry={Boolean(assessmentInput || getPendingJob())}
+              retryNeedsToken={assessmentInput?.type === 'GITHUB' && Boolean(assessmentInput.requiresToken)}
               navigate={navigate}
               assessmentInput={assessmentInput}
               error={assessmentError}
@@ -1853,6 +1930,8 @@ export default function App() {
 
           {screen === 'history' && (
             <HistoryScreen
+              category={historyCategory}
+              onCategoryChange={setHistoryCategory}
               navigate={navigate}
               onOpenAssessment={openAssessment}
             />
@@ -1872,7 +1951,7 @@ export default function App() {
               <div
                 style={{
                   padding: 'var(--page-padding, 40px 48px)',
-                  color: '#94a3b8',
+                  color: '#554c65',
                 }}
               >
                 No assessment selected.

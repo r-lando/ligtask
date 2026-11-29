@@ -260,6 +260,9 @@ def initialize_database():
                 """
             )
 
+        if "suggested_fix_json" not in finding_columns:
+            cursor.execute("ALTER TABLE findings ADD COLUMN suggested_fix_json TEXT;")
+
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS assessment_owners (
                 assessment_id TEXT PRIMARY KEY,
@@ -267,8 +270,43 @@ def initialize_database():
             )
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_assessment_owners_user ON assessment_owners(user_id)")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS account_agreements (
+                user_id TEXT NOT NULL,
+                version TEXT NOT NULL,
+                accepted_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, version)
+            )
+        """)
         connection.commit()
 
+    finally:
+        connection.close()
+
+
+def agreement_accepted(user_id, version):
+    connection = get_connection()
+    try:
+        return connection.execute(
+            "SELECT 1 FROM account_agreements WHERE user_id = ? AND version = ?",
+            (user_id, version),
+        ).fetchone() is not None
+    finally:
+        connection.close()
+
+
+def record_agreement(user_id, version):
+    connection = get_connection()
+    try:
+        with connection:
+            connection.execute(
+                """
+                INSERT INTO account_agreements (user_id, version, accepted_at)
+                VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                ON CONFLICT (user_id, version) DO NOTHING
+                """,
+                (user_id, version),
+            )
     finally:
         connection.close()
 
@@ -505,9 +543,11 @@ def save_assessment(
                     description,
                     recommendation,
                     guidance_source,
-                    recommended_action
+                    recommended_action,
+                    suggested_fix_json
                 )
                 VALUES (
+                    ?,
                     ?,
                     ?,
                     ?,
@@ -594,6 +634,7 @@ def save_assessment(
                     finding.get(
                         "recommended_action"
                     ),
+                    serialize_json(finding.get("suggested_fix")),
                 ),
             )
 
@@ -607,7 +648,7 @@ def save_assessment(
         connection.close()
 
 
-def get_assessment_count(user_id=None):
+def get_assessment_count(user_id=None, category=None):
     """
     Return the number of stored assessments.
 
@@ -622,9 +663,11 @@ def get_assessment_count(user_id=None):
             SELECT COUNT(*) AS total FROM assessments
             WHERE (? IS NULL OR id IN (
                 SELECT assessment_id FROM assessment_owners WHERE user_id = ?
+            )) AND (? IS NULL OR EXISTS (
+                SELECT 1 FROM findings WHERE assessment_id = assessments.id AND category = ?
             ));
             """,
-            (user_id, user_id),
+            (user_id, user_id, category, category),
         ).fetchone()
 
         return row["total"]
@@ -778,6 +821,7 @@ def row_to_finding(row):
         "recommended_action": (
             row["recommended_action"]
         ),
+        "suggested_fix": deserialize_json(row["suggested_fix_json"]),
     }
 
 
@@ -785,6 +829,7 @@ def get_assessments(
     limit=50,
     offset=0,
     user_id=None,
+    category=None,
 ):
     """
     Retrieve stored assessment history with
@@ -802,6 +847,8 @@ def get_assessments(
             FROM assessments
             WHERE (? IS NULL OR id IN (
                 SELECT assessment_id FROM assessment_owners WHERE user_id = ?
+            )) AND (? IS NULL OR EXISTS (
+                SELECT 1 FROM findings WHERE assessment_id = assessments.id AND category = ?
             ))
             ORDER BY created_at DESC
             LIMIT ?
@@ -810,6 +857,8 @@ def get_assessments(
             (
                 user_id,
                 user_id,
+                category,
+                category,
                 limit,
                 offset,
             ),

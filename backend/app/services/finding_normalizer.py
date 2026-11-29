@@ -114,6 +114,7 @@ def normalize_semgrep_findings(
             "line": finding.get("line"),
             "match_start": finding.get("match_start"),
             "match_end": finding.get("match_end"),
+            "suggested_fix": finding.get("suggested_fix"),
 
             "message": finding.get(
                 "message"

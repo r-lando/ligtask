@@ -42,22 +42,22 @@ function severityColor(
 ) {
   switch (severity) {
     case 'CRITICAL':
-      return '#ef4444'
+      return '#b32640'
 
     case 'HIGH':
-      return '#f97316'
+      return '#a34613'
 
     case 'MEDIUM':
-      return '#eab308'
+      return '#795509'
 
     case 'LOW':
-      return '#22c55e'
+      return '#206944'
 
     case 'INFO':
       return '#3b82f6'
 
     default:
-      return '#64748b'
+      return '#5f556e'
   }
 }
 
@@ -137,16 +137,16 @@ function mechanismStatusColor(
 ) {
   switch (status) {
     case 'completed':
-      return '#22c55e'
+      return '#206944'
 
     case 'timed_out':
-      return '#f59e0b'
+      return '#795509'
 
     case 'failed':
-      return '#ef4444'
+      return '#b32640'
 
     default:
-      return '#94a3b8'
+      return '#554c65'
   }
 }
 
@@ -326,7 +326,7 @@ export default function AssessmentResultsScreen({
             border:
               '1px solid var(--border)',
             borderRadius: 12,
-            color: '#94a3b8',
+            color: '#554c65',
             fontSize: 13,
           }}
         >
@@ -368,7 +368,7 @@ export default function AssessmentResultsScreen({
               '1px solid rgba(239,68,68,0.25)',
             background:
               'rgba(239,68,68,0.06)',
-            color: '#fca5a5',
+            color: '#a52236',
             fontSize: 13,
           }}
         >
@@ -517,7 +517,7 @@ export default function AssessmentResultsScreen({
             style={{
               fontSize: 22,
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: '#20182e',
               margin: '0 0 7px',
             }}
           >
@@ -534,7 +534,7 @@ export default function AssessmentResultsScreen({
           >
             <span
               style={{
-                color: '#94a3b8',
+                color: '#554c65',
                 fontSize: 12,
                 fontWeight: 600,
               }}
@@ -599,7 +599,7 @@ export default function AssessmentResultsScreen({
                 '1px solid var(--border)',
               background:
                 'var(--bg-surface)',
-              color: '#94a3b8',
+              color: '#554c65',
               borderRadius: 8,
               padding: '8px 12px',
               cursor: 'pointer',
@@ -640,7 +640,7 @@ export default function AssessmentResultsScreen({
             : 'Not recorded (older assessment)'}
         </p>
       )}
-      {reportError && <p role="alert" style={{ color: '#fca5a5' }}>{reportError}</p>}
+      {reportError && <p role="alert" style={{ color: '#a52236' }}>{reportError}</p>}
 
       {assessment.status ===
         'partial' && (
@@ -657,7 +657,7 @@ export default function AssessmentResultsScreen({
         >
           <div
             style={{
-              color: '#f59e0b',
+              color: '#795509',
               fontSize: 13,
               fontWeight: 700,
               marginBottom: 6,
@@ -668,7 +668,7 @@ export default function AssessmentResultsScreen({
 
           <div
             style={{
-              color: '#cbd5e1',
+              color: '#453b54',
               fontSize: 12,
               lineHeight: 1.6,
             }}
@@ -698,7 +698,7 @@ export default function AssessmentResultsScreen({
             ({ key, mechanism }) => {
               const noCoverage = mechanism.note?.startsWith('No software libraries were checked.') ?? false
               const statusColor =
-                noCoverage ? '#b6aec8' : mechanismStatusColor(
+                noCoverage ? '#554c65' : mechanismStatusColor(
                   mechanism.status,
                 )
 
@@ -728,7 +728,7 @@ export default function AssessmentResultsScreen({
                   >
                     <span
                       style={{
-                        color: '#cbd5e1',
+                        color: '#453b54',
                         fontSize: 12,
                         fontWeight: 700,
                       }}
@@ -767,7 +767,7 @@ export default function AssessmentResultsScreen({
                     <div
                       style={{
                         marginTop: 7,
-                        color: '#fbbf24',
+                        color: '#795509',
                         fontSize: 12,
                         lineHeight: 1.45,
                         overflowWrap:
@@ -846,7 +846,7 @@ export default function AssessmentResultsScreen({
 
             <div
               style={{
-                color: '#e2e8f0',
+                color: '#20182e',
                 fontSize: 22,
                 fontWeight: 700,
               }}
@@ -904,7 +904,7 @@ export default function AssessmentResultsScreen({
             overflow: 'hidden',
             display: 'flex',
             background:
-              'rgba(255, 255, 255, 0.05)',
+              'rgba(75, 52, 106, 0.08)',
             marginBottom: 16,
           }}
         >
@@ -1066,7 +1066,7 @@ export default function AssessmentResultsScreen({
                   >
                     {severity}
                   </div>
-                  <div style={{ color: 'var(--text-secondary, #64748b)', fontSize: 12, lineHeight: 1.5, marginTop: 6 }}>
+                  <div style={{ color: 'var(--text-secondary, #5f556e)', fontSize: 12, lineHeight: 1.5, marginTop: 6 }}>
                     {severityContext(assessment.findings, severity)}
                   </div>
                 </button>
@@ -1110,7 +1110,7 @@ export default function AssessmentResultsScreen({
           >
             <div
               style={{
-                color: '#94a3b8',
+                color: '#554c65',
                 fontSize: 12,
                 fontWeight: 600,
                 textTransform:
@@ -1142,7 +1142,7 @@ export default function AssessmentResultsScreen({
                   overflow: 'hidden',
                   display: 'flex',
                   background:
-                    'rgba(255, 255, 255, 0.05)',
+                    'rgba(75, 52, 106, 0.08)',
                   marginBottom: 10,
                 }}
               >
@@ -1197,7 +1197,7 @@ export default function AssessmentResultsScreen({
                             'center',
                           gap: 5,
                           fontSize: 12,
-                          color: '#cbd5e1',
+                          color: '#453b54',
                         }}
                       >
                         <span
@@ -1251,7 +1251,7 @@ export default function AssessmentResultsScreen({
               gap: 12,
               paddingTop: 12,
               borderTop:
-                '1px solid rgba(255, 255, 255, 0.06)',
+                '1px solid rgba(75, 52, 106, 0.10)',
             }}
           >
             <div>
@@ -1299,7 +1299,7 @@ export default function AssessmentResultsScreen({
                             'rgba(59, 130, 246, 0.1)',
                           border:
                             '1px solid rgba(59, 130, 246, 0.25)',
-                          color: '#93c5fd',
+                          color: '#245eae',
                           fontSize: 12,
                           fontFamily:
                             'monospace',
@@ -1369,7 +1369,7 @@ export default function AssessmentResultsScreen({
                             'rgba(168, 85, 247, 0.1)',
                           border:
                             '1px solid rgba(168, 85, 247, 0.25)',
-                          color: '#d8b4fe',
+                          color: '#6534b6',
                           fontSize: 12,
                           fontFamily:
                             'monospace',
@@ -1419,7 +1419,7 @@ export default function AssessmentResultsScreen({
           >
             <div
               style={{
-                color: '#94a3b8',
+                color: '#554c65',
                 fontSize: 12,
                 fontWeight: 600,
                 textTransform:
@@ -1473,7 +1473,7 @@ export default function AssessmentResultsScreen({
             >
               <div
                 style={{
-                  color: '#94a3b8',
+                  color: '#554c65',
                   fontSize: 12,
                   textTransform:
                     'uppercase',
@@ -1485,7 +1485,7 @@ export default function AssessmentResultsScreen({
 
               <div
                 style={{
-                  color: '#e2e8f0',
+                  color: '#20182e',
                   fontSize: 16,
                   fontWeight: 700,
                 }}
@@ -1511,7 +1511,7 @@ export default function AssessmentResultsScreen({
             >
               <div
                 style={{
-                  color: '#a78bfa',
+                  color: '#6534b6',
                   fontSize: 12,
                   textTransform:
                     'uppercase',
@@ -1523,7 +1523,7 @@ export default function AssessmentResultsScreen({
 
               <div
                 style={{
-                  color: '#cbd5e1',
+                  color: '#453b54',
                   fontSize: 12,
                   fontWeight: 600,
                 }}
@@ -1558,7 +1558,7 @@ export default function AssessmentResultsScreen({
             >
               <div
                 style={{
-                  color: '#38bdf8',
+                  color: '#176480',
                   fontSize: 12,
                   textTransform:
                     'uppercase',
@@ -1570,7 +1570,7 @@ export default function AssessmentResultsScreen({
 
               <div
                 style={{
-                  color: '#38bdf8',
+                  color: '#176480',
                   fontSize: 16,
                   fontWeight: 700,
                 }}
@@ -1635,7 +1635,7 @@ export default function AssessmentResultsScreen({
                       <span
                         style={{
                           width: 100,
-                          color: '#cbd5e1',
+                          color: '#453b54',
                           fontWeight: 600,
                           flexShrink: 0,
                         }}
@@ -1651,7 +1651,7 @@ export default function AssessmentResultsScreen({
                           height: 8,
                           borderRadius: 3,
                           background:
-                            'rgba(255, 255, 255, 0.06)',
+                            'rgba(75, 52, 106, 0.10)',
                           overflow:
                             'hidden',
                         }}
@@ -1674,7 +1674,7 @@ export default function AssessmentResultsScreen({
                           width: 64,
                           textAlign:
                             'right',
-                          color: '#94a3b8',
+                          color: '#554c65',
                           fontFamily:
                             'monospace',
                           fontSize: 12,
@@ -1712,7 +1712,7 @@ export default function AssessmentResultsScreen({
         <div>
           <h2
             style={{
-              color: '#e2e8f0',
+              color: '#20182e',
               fontSize: 15,
               fontWeight: 700,
               margin: '0 0 3px',
@@ -1845,7 +1845,7 @@ export default function AssessmentResultsScreen({
                       <span
                         style={{
                           color:
-                            '#e2e8f0',
+                            '#20182e',
                           fontSize: 14,
                           lineHeight: 1.5,
                           fontWeight:
@@ -1937,7 +1937,7 @@ export default function AssessmentResultsScreen({
                           <span
                             style={{
                               color:
-                                '#94a3b8',
+                                '#554c65',
                               fontSize: 12,
                             }}
                           >
@@ -1963,7 +1963,7 @@ export default function AssessmentResultsScreen({
                           <span
                             style={{
                               color:
-                                '#60a5fa',
+                                '#245eae',
                               fontSize: 12,
                             }}
                           >

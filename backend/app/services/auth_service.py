@@ -70,16 +70,26 @@ def provider_request(method, path, *, token=None, payload=None):
         raise HTTPException(status_code=503, detail="Authentication service is temporarily unavailable.") from exc
 
 
+def email_has_access(email):
+    mode = os.getenv("AUTH_SIGNUP_MODE", "allowlist")
+    if mode == "open":
+        return True
+    if mode == "unp":
+        local, separator, domain = email.strip().lower().rpartition("@")
+        return bool(local and separator and domain == "unp.edu.ph")
+    allowed = {value.strip().lower() for value in os.getenv("AUTH_ALLOWED_EMAILS", "").split(",") if value.strip()}
+    if not allowed:
+        raise HTTPException(status_code=503, detail="Invited users have not been configured.")
+    return email.strip().lower() in allowed
+
+
 def user_from_data(data):
     try:
         user_id = str(UUID(data["id"]))
         email = data["email"]
         if not isinstance(email, str) or not email:
             raise ValueError()
-        allowed = {value.strip().lower() for value in os.getenv("AUTH_ALLOWED_EMAILS", "").split(",") if value.strip()}
-        if not allowed:
-            raise HTTPException(status_code=503, detail="Invited users have not been configured.")
-        if email.lower() not in allowed or not data.get("email_confirmed_at"):
+        if not email_has_access(email) or not data.get("email_confirmed_at"):
             raise HTTPException(status_code=403, detail="This account does not have access. Contact your administrator.")
         return User(user_id, email)
     except (ValueError, KeyError, TypeError) as exc:

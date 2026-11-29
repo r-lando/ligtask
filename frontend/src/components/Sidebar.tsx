@@ -148,7 +148,7 @@ export default function Sidebar({
         width: 224,
         minHeight: '100vh',
         flexShrink: 0,
-        background: 'var(--bg-surface)',
+        background: 'var(--sidebar-bg)',
         borderRight: '1px solid var(--border)',
         display: 'flex',
         flexDirection: 'column',
@@ -184,10 +184,6 @@ export default function Sidebar({
                 borderRadius: 8,
                 border: 'none',
                 cursor: 'pointer',
-                background: active
-                  ? 'rgba(124, 58, 237, 0.15)'
-                  : 'transparent',
-                color: active ? '#c4b5fd' : 'var(--text-secondary)',
                 fontSize: 13,
                 fontWeight: active ? 600 : 400,
                 textAlign: 'left',
@@ -206,7 +202,7 @@ export default function Sidebar({
         style={{
           marginTop: 'auto',
           padding: '12px 10px',
-          background: 'rgba(124, 58, 237, 0.08)',
+          background: 'var(--sidebar-hover)',
           borderRadius: 10,
           border: '1px solid rgba(124, 58, 237, 0.15)',
         }}
@@ -224,7 +220,7 @@ export default function Sidebar({
             height="12"
             viewBox="0 0 16 16"
             fill="none"
-            stroke="#7c3aed"
+            stroke="currentColor"
             strokeWidth="1.5"
           >
             <path d="M8 1L13 3.5V7C13 10.5 10.5 13.5 8 14.5C5.5 13.5 3 10.5 3 7V3.5L8 1Z" />
@@ -234,7 +230,7 @@ export default function Sidebar({
             style={{
               fontSize: 11,
               fontWeight: 600,
-              color: '#a78bfa',
+              color: 'var(--sidebar-text)',
             }}
           >
             Privacy-Preserving
@@ -244,18 +240,18 @@ export default function Sidebar({
         <p
           style={{
             fontSize: 10,
-            color: '#64748b',
+            color: 'var(--sidebar-muted)',
             lineHeight: 1.5,
             margin: 0,
           }}
         >
           Repository contents are processed temporarily and automatically
-          deleted after assessment. Source code is not permanently stored.
+          deleted after assessment. Reports may retain short flagged snippets.
         </p>
       </div>
 
       <div style={{ marginTop: 12, paddingLeft: 10 }}>
-        <span style={{ fontSize: 10, color: '#334155' }}>
+        <span style={{ fontSize: 10, color: 'var(--sidebar-muted)' }}>
           &copy; 2026 TALGED
         </span>
       </div>

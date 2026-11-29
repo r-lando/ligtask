@@ -14,12 +14,13 @@ export type FindingSeverity =
   | 'INFO'
   | 'UNKNOWN'
 
-export type FindingCategory =
+export type AssessmentCheckCategory =
   | 'SAST'
   | 'DEPENDENCY'
   | 'SECRET'
   | 'CONFIGURATION'
-  | string
+
+export type FindingCategory = AssessmentCheckCategory | string
 
 export interface SeveritySummary {
   CRITICAL: number
@@ -95,10 +96,12 @@ export interface AssessmentFinding {
   recommendation: string
   guidance_source: string
   recommended_action: string
+  suggested_fix?: { original: string; replacement: string } | null
 }
 
 export interface AssessmentDetail
   extends AssessmentHistoryItem {
+  mechanism_statuses?: Record<string, { status: string }>
   context_summary?: Record<string, number>
   findings: AssessmentFinding[]
 }

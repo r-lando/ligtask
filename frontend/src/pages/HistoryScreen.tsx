@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { getAssessments } from '../services/api'
-import type { AssessmentHistoryItem } from '../types/assessment'
+import type { AssessmentCheckCategory, AssessmentHistoryItem } from '../types/assessment'
 import type { Screen } from '../components/Sidebar'
 
 interface HistoryScreenProps {
   navigate: (screen: Screen) => void
   onOpenAssessment: (assessmentId: string) => void
+  category: AssessmentCheckCategory | ''
+  onCategoryChange: (category: AssessmentCheckCategory | '') => void
 }
 
 function formatDate(value: string) {
@@ -48,19 +50,19 @@ function getSeverityColor(severity: string) {
       return '#dc2626'
 
     case 'HIGH':
-      return '#f97316'
+      return '#a34613'
 
     case 'MEDIUM':
-      return '#eab308'
+      return '#795509'
 
     case 'LOW':
-      return '#22c55e'
+      return '#206944'
 
     case 'INFO':
       return '#3b82f6'
 
     default:
-      return '#64748b'
+      return '#5f556e'
   }
 }
 
@@ -88,16 +90,16 @@ function getAssessmentStatusLabel(status: string) {
 function getAssessmentStatusColor(status: string) {
   switch (status) {
     case 'completed':
-      return '#22c55e'
+      return '#206944'
 
     case 'partial':
-      return '#f59e0b'
+      return '#795509'
 
     case 'failed':
-      return '#ef4444'
+      return '#b32640'
 
     default:
-      return '#94a3b8'
+      return '#554c65'
   }
 }
 
@@ -120,6 +122,8 @@ function getAssessmentStatusBackground(status: string) {
 export default function HistoryScreen({
   navigate,
   onOpenAssessment,
+  category,
+  onCategoryChange,
 }: HistoryScreenProps) {
   const [assessments, setAssessments] = useState<
     AssessmentHistoryItem[]
@@ -135,7 +139,7 @@ export default function HistoryScreen({
         setLoading(true)
         setError(null)
 
-        const data = await getAssessments()
+        const data = await getAssessments(category || undefined)
 
         if (!active) return
 
@@ -160,7 +164,7 @@ export default function HistoryScreen({
     return () => {
       active = false
     }
-  }, [])
+  }, [category])
 
   return (
     <div
@@ -185,7 +189,7 @@ export default function HistoryScreen({
             style={{
               fontSize: 22,
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: '#20182e',
               margin: '0 0 6px',
             }}
           >
@@ -222,6 +226,17 @@ export default function HistoryScreen({
         </button>
       </div>
 
+      <label className="history-category-filter">
+        Filter by finding type
+        <select value={category} onChange={event => onCategoryChange(event.target.value as AssessmentCheckCategory | '')}>
+          <option value="">All assessments</option>
+          <option value="SAST">SAST (source code)</option>
+          <option value="DEPENDENCY">Dependency</option>
+          <option value="SECRET">Secret detection</option>
+          <option value="CONFIGURATION">Configuration</option>
+        </select>
+      </label>
+
       {loading && (
         <div
           style={{
@@ -229,7 +244,7 @@ export default function HistoryScreen({
             background: 'var(--bg-surface)',
             border: '1px solid var(--border)',
             borderRadius: 12,
-            color: '#94a3b8',
+            color: '#554c65',
             fontSize: 13,
           }}
         >
@@ -244,7 +259,7 @@ export default function HistoryScreen({
             borderRadius: 10,
             border: '1px solid rgba(239,68,68,0.25)',
             background: 'rgba(239,68,68,0.06)',
-            color: '#fca5a5',
+            color: '#a52236',
             fontSize: 13,
           }}
         >
@@ -264,12 +279,12 @@ export default function HistoryScreen({
         >
           <div
             style={{
-              color: '#e2e8f0',
+              color: '#20182e',
               fontWeight: 600,
               marginBottom: 6,
             }}
           >
-            No assessments yet
+            {category ? 'No assessments with this finding type' : 'No assessments yet'}
           </div>
 
           <div
@@ -279,13 +294,13 @@ export default function HistoryScreen({
               marginBottom: 16,
             }}
           >
-            Submit a ZIP repository or public GitHub repository to
-            begin an assessment.
+            {category ? 'Choose another finding type or show all assessments.'
+              : 'Submit a GitHub repository or ZIP archive to begin an assessment.'}
           </div>
 
           <button
             type="button"
-            onClick={() => navigate('repo')}
+            onClick={() => category ? onCategoryChange('') : navigate('repo')}
             style={{
               border: 'none',
               borderRadius: 8,
@@ -298,7 +313,7 @@ export default function HistoryScreen({
                 'var(--accent-purple)',
             }}
           >
-            Start Assessment
+            {category ? 'Show all assessments' : 'Start Assessment'}
           </button>
         </div>
       )}
@@ -357,7 +372,7 @@ export default function HistoryScreen({
                     >
                       <span
                         style={{
-                          color: '#e2e8f0',
+                          color: '#20182e',
                           fontSize: 14,
                           fontWeight: 700,
                           overflow: 'hidden',
@@ -370,6 +385,10 @@ export default function HistoryScreen({
 
                       <span
                         style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          flexShrink: 0,
                           padding: '3px 7px',
                           borderRadius: 5,
                           background:
@@ -378,14 +397,21 @@ export default function HistoryScreen({
                               : 'rgba(124,58,237,0.1)',
                           color:
                             assessment.input_type === 'GITHUB'
-                              ? '#60a5fa'
-                              : '#a78bfa',
+                              ? '#245eae'
+                              : '#6534b6',
                           fontSize: 12,
                           fontWeight: 700,
                           letterSpacing: '0.04em',
                         }}
                       >
-                        {assessment.input_type}
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          {assessment.input_type === 'GITHUB' ? (
+                            <path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.6-1.3 5.6-6A4.7 4.7 0 0 0 18.5 6a4.4 4.4 0 0 0-.1-3.4S17.4 2.3 15 4a12 12 0 0 0-6 0C6.6 2.3 5.6 2.6 5.6 2.6A4.4 4.4 0 0 0 5.5 6a4.7 4.7 0 0 0-1.3 3.6c0 4.7 2.9 5.7 5.6 6a3 3 0 0 0-.8 2.3v3.4" />
+                          ) : (
+                            <path d="M6 3h9l4 4v14H6zM14 3v5h5M10 4h2m-1 3h2m-3 3h2m-1 3h2m-3 3h3v3h-3z" />
+                          )}
+                        </svg>
+                        {assessment.input_type === 'GITHUB' ? 'GitHub' : 'ZIP'}
                       </span>
 
 
@@ -479,7 +505,7 @@ export default function HistoryScreen({
 
                     <div
                       style={{
-                        color: '#e2e8f0',
+                        color: '#20182e',
                         fontSize: 13,
                         fontWeight: 600,
                       }}
@@ -503,7 +529,7 @@ export default function HistoryScreen({
 
                     <div
                       style={{
-                        color: '#e2e8f0',
+                        color: '#20182e',
                         fontSize: 13,
                         fontWeight: 600,
                       }}
@@ -527,7 +553,7 @@ export default function HistoryScreen({
 
                     <div
                       style={{
-                        color: '#e2e8f0',
+                        color: '#20182e',
                         fontSize: 13,
                         fontWeight: 600,
                       }}

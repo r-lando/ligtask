@@ -1323,6 +1323,15 @@ def build_finding_section(
         )
     )
 
+    suggested_fix = finding.get("suggested_fix")
+    if suggested_fix:
+        for label, key in (("Flagged code", "original"), ("Suggested replacement", "replacement")):
+            elements.append(paragraph(
+                f"<b>{label}</b><br/><font face='Courier'>{escape(suggested_fix[key])}</font>",
+                styles["FindingBody"],
+                allow_markup=True,
+            ))
+
     recommendation = escape(
         safe_text(
             finding.get(
@@ -1708,13 +1717,11 @@ def generate_assessment_pdf(
         "TALGED processes submitted "
         "repository contents temporarily "
         "for security assessment purposes. "
-        "Repository source code and uploaded "
-        "repository archives are not "
-        "permanently stored by the platform. "
+        "Temporary repository copies and uploaded archives are deleted after assessment. "
         "Persisted assessment records contain "
         "only security findings and "
         "assessment-related metadata required "
-        "for result retrieval and reporting. "
+        "for result retrieval and reporting, including short flagged snippets with suggested fixes. "
         "Detected secret values are excluded "
         "from assessment results and reports."
     )

@@ -1,5 +1,7 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import auth_service, database_service, job_service
+from app.services.account_agreement import AGREEMENT_VERSION
 
 ALICE = "11111111-1111-4111-8111-111111111111"
 BOB = "22222222-2222-4222-8222-222222222222"
@@ -23,6 +26,8 @@ def store(monkeypatch, tmp_path):
     monkeypatch.setenv("AUTH_ALLOWED_EMAILS", "alice@example.com,bob@example.com")
     database_service.initialize_database()
     job_service.initialize_jobs()
+    for user_id in (ALICE, BOB):
+        database_service.record_agreement(user_id, AGREEMENT_VERSION)
     # Authentication verifies provider tokens; tests fake only that HTTP boundary.
     def provider(method, path, *, token=None, payload=None):
         if path == "user" and token in {"alice-token", "bob-token"}:
@@ -38,6 +43,23 @@ def client_for(token=None):
     if token:
         client.cookies.set(auth_service.ACCESS_COOKIE, token)
     return client
+
+
+def test_agreement_required_and_saved_per_account(store):
+    with job_service.job_connection() as connection:
+        connection.execute("DELETE FROM account_agreements")
+    alice, bob = client_for("alice-token"), client_for("bob-token")
+    notice = alice.get("/auth/agreement").json()
+    assert notice["accepted"] is False
+    assert notice["sections"]
+    assert alice.get("/assessments").status_code == 403
+    assert alice.post("/auth/agreement", headers=ORIGIN, json={"version": "old"}).status_code == 409
+    assert alice.post("/auth/agreement", json={"version": notice["version"]}).status_code == 403
+    for _ in range(2):
+        assert alice.post("/auth/agreement", headers=ORIGIN, json={"version": notice["version"]}).status_code == 200
+    assert client_for("alice-token").get("/auth/agreement").json()["accepted"] is True
+    assert alice.get("/assessments").status_code == 200
+    assert bob.get("/assessments").status_code == 403
 
 
 @pytest.mark.parametrize("path", [
@@ -101,6 +123,22 @@ def test_results_history_and_reports_enforce_ownership(store, monkeypatch):
             assert client.get(f"/assessments/legacy-unowned{suffix}").status_code == 404
 
 
+def test_history_filters_findings_before_pagination_and_by_owner(store):
+    for assessment_id, owner in (("alice-sast", ALICE), ("alice-secret", ALICE), ("bob-secret", BOB)):
+        seed_assessment(assessment_id, owner)
+    with job_service.job_connection() as connection:
+        connection.executemany(
+            "INSERT INTO findings (assessment_id, category, title, severity) VALUES (?, ?, 'Test finding', 'HIGH')",
+            [("alice-sast", "SAST"), ("alice-secret", "SECRET"), ("alice-secret", "SECRET"), ("bob-secret", "SECRET")],
+        )
+    client = client_for("alice-token")
+    data = client.get("/assessments?category=SECRET&limit=1").json()
+    assert data["total"] == 1
+    assert [item["assessment_id"] for item in data["assessments"]] == ["alice-secret"]
+    assert client.get("/assessments?category=CONFIGURATION").json()["total"] == 0
+    assert client.get("/assessments?category=unsupported").status_code == 422
+
+
 def test_worker_associates_result_with_job_user(store, monkeypatch):
     seed_assessment("result")
     monkeypatch.setattr(job_service, "process_github_repository", lambda _: {"assessment_id": "result"})
@@ -108,6 +146,61 @@ def test_worker_associates_result_with_job_user(store, monkeypatch):
     assert job_service.execute_job(job_service.claim_job("worker")) == ("result", None)
     assert database_service.assessment_owned_by("result", ALICE)
     assert not database_service.assessment_owned_by("result", BOB)
+
+
+def test_php_remediation_survives_upload_history_and_pdf(store, monkeypatch):
+    from reportlab import rl_config
+
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    archive = BytesIO()
+    originals = {
+        "heading.php": 'echo "<h1>Welcome, $name</h1>";',
+        "paragraph.php": 'echo "<p>Hello, $studentName</p>";',
+        "link.php": r'echo "<a href=\"$url\">Visit</a>";',
+    }
+    variables = {"heading.php": "name", "paragraph.php": "studentName", "link.php": "url"}
+    with ZipFile(archive, "w") as zip_file:
+        for filename, code in originals.items():
+            variable = variables[filename]
+            zip_file.writestr(filename, f'<?php\n${variable} = $_GET["value"];\n{code}\n')
+
+    with client_for("alice-token") as client:
+        upload = client.post(
+            "/assessments/upload", headers=ORIGIN,
+            files={"file": ("php-remediation.zip", archive.getvalue(), "application/zip")},
+        )
+        assert upload.status_code == 202, upload.text
+        job_path = f"/assessments/jobs/{upload.json()['job_id']}"
+        deadline = time.monotonic() + 125
+        while True:
+            job = client.get(job_path).json()
+            if job["status"] in {"completed", "failed"}:
+                break
+            assert time.monotonic() < deadline, job
+            time.sleep(0.25)
+        assert job["status"] == "completed", job
+        assessment_id = job["assessment_id"]
+
+        history = client.get("/assessments").json()
+        assert assessment_id in {row["assessment_id"] for row in history["assessments"]}
+        path = f"/assessments/{assessment_id}"
+        findings = {
+            finding["file"]: finding for finding in client.get(path).json()["findings"]
+            if finding["rule_id"].endswith("echoed-request")
+        }
+        assert findings.keys() == originals.keys()
+        for filename in ("heading.php", "paragraph.php"):
+            fix = findings[filename]["suggested_fix"]
+            assert fix["original"] == originals[filename]
+            assert f"htmlspecialchars(${variables[filename]}," in fix["replacement"]
+        assert findings["link.php"]["suggested_fix"] is None
+        assert "allowed schemes" in findings["link.php"]["recommendation"]
+
+        pdf = client.get(f"{path}/report.pdf")
+        assert pdf.status_code == 200
+        assert pdf.content.startswith(b"%PDF-")
+        assert pdf.content.count(b"Suggested replacement") == 2
+        assert b"$name" in pdf.content and b"$studentName" in pdf.content
 
 
 def test_per_user_active_limit_is_atomic_and_does_not_block_other_users(store):

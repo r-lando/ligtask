@@ -1,5 +1,7 @@
 from copy import deepcopy
 
+from app.services.php_remediation import is_php_echo_rule
+
 
 # Exact known rule IDs only; never infer a fix from an arbitrary title/message.
 TARGETED_GUIDANCE = {
@@ -475,6 +477,14 @@ def enrich_finding(finding):
         enriched["recommended_action"] = guidance["action"]
         enriched["guidance_source"] = "TALGED Rule Guidance"
         # Keep scanner description/message, locations, severity and evidence intact.
+    if finding.get("scanner") == "Semgrep" and is_php_echo_rule(rule_id):
+        enriched["recommendation"] = (
+            "Check where this value is rendered. For text inside an HTML element, "
+            "escape only the dynamic value and preserve the static tags. For a URL, "
+            "validate the destination and allowed schemes before escaping the HTML attribute. "
+            "Review and test any suggested replacement in the rendered page."
+        )
+        enriched["recommended_action"] = "Choose encoding for the actual output context."
     return enriched
 
 

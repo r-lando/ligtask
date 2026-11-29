@@ -1,11 +1,14 @@
 from io import BytesIO
+import re
 from contextlib import contextmanager
 from threading import BoundedSemaphore
+from typing import Literal
 
 from fastapi import (
     APIRouter,
     Depends,
     File,
+    Header,
     HTTPException,
     Query,
     Response,
@@ -26,6 +29,7 @@ from app.services.database_service import (
     get_assessments,
 )
 from app.services.auth_service import User, require_user
+from app.services.account_agreement import require_agreement
 from app.services.pdf_report_service import (
     generate_assessment_pdf,
 )
@@ -42,6 +46,7 @@ from app.services.job_service import (
 router = APIRouter(
     prefix="/assessments",
     tags=["Assessments"],
+    dependencies=[Depends(require_agreement)],
 )
 
 # Bound expensive work per API process. Reject excess requests instead of
@@ -75,14 +80,16 @@ def list_assessments(
         default=0,
         ge=0,
     ),
+    category: Literal["SAST", "DEPENDENCY", "SECRET", "CONFIGURATION"] | None = None,
 ):
     assessments = get_assessments(
         limit=limit,
         offset=offset,
         user_id=user.id,
+        category=category,
     )
 
-    total = get_assessment_count(user_id=user.id)
+    total = get_assessment_count(user_id=user.id, category=category)
 
     return {
         "total": total,
@@ -118,8 +125,13 @@ def upload_repository(
 def assess_github_repository(
     request: GitHubAssessmentRequest,
     user: User = Depends(require_user),
+    github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
 ):
     with assessment_slot():
+        if github_token is not None:
+            if not re.fullmatch(r"github_pat_[A-Za-z0-9_]{1,255}", github_token):
+                raise HTTPException(status_code=400, detail="Use a valid fine-grained GitHub token.")
+            return submit_github(request.repository_url, user_id=user.id, token=github_token)
         return submit_github(request.repository_url, user_id=user.id)
 
 

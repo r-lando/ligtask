@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from fastapi import HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from app.services.assessment_progress import report_stage
 from app.services.config_service import (
     scan_configurations,
 )
@@ -437,6 +438,7 @@ def run_assessment_pipeline(
     # 1. Repository profiling
     # -----------------------------------------
 
+    report_stage("profiling")
     profile = profile_repository(
         repository_root
     )
@@ -445,6 +447,7 @@ def run_assessment_pipeline(
     # 2. Semgrep SAST
     # -----------------------------------------
 
+    report_stage("source")
     semgrep_results = run_semgrep(
         repository_root
     )
@@ -496,6 +499,7 @@ def run_assessment_pipeline(
     # 3. Dependency assessment
     # -----------------------------------------
 
+    report_stage("dependencies")
     dependency_results = (
         scan_dependencies(
             repository_root
@@ -580,6 +584,7 @@ def run_assessment_pipeline(
     # 4. Secret detection
     # -----------------------------------------
 
+    report_stage("secrets")
     secret_results = scan_secrets(
         repository_root
     )
@@ -647,6 +652,7 @@ def run_assessment_pipeline(
     # 5. Configuration assessment
     # -----------------------------------------
 
+    report_stage("configuration")
     config_results = (
         scan_configurations(
             repository_root
@@ -763,6 +769,7 @@ def run_assessment_pipeline(
         )
     )
 
+    report_stage("report")
     consolidated_findings = (
         correlation_results.get(
             "findings",
@@ -1382,10 +1389,11 @@ def _process_repository(file: UploadFile):
 
 def process_github_repository(
     repository_url,
+    *,
+    staged_repository=None,
 ):
     """
-    Retrieve and assess a public GitHub
-    repository.
+    Assess a GitHub repository from a public download or a staged archive.
 
     The downloaded repository archive and
     extracted source code exist only in the
@@ -1413,7 +1421,7 @@ def process_github_repository(
 
         try:
             github_repository = (
-                retrieve_public_repository(
+                staged_repository or retrieve_public_repository(
                     repository_url
                 )
             )

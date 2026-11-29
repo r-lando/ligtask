@@ -275,10 +275,13 @@ def get_repository_metadata(
     }
 
 
-def resolve_repository_commit(owner, repository, branch):
+def resolve_repository_commit(owner, repository, branch, *, token=None):
     """Resolve the branch once, then download only that immutable revision."""
     try:
-        with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=False, headers=github_headers()) as client:
+        headers = github_headers()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=False, headers=headers) as client:
             response = client.get(f"{GITHUB_API_BASE}/repos/{owner}/{repository}/commits/{quote(branch, safe='')}")
         if response.status_code != 200:
             raise GitHubRepositoryError("GitHub repository commit could not be resolved. Please retry later.")
@@ -295,6 +298,8 @@ def download_repository_archive(
     owner,
     repository,
     commit_sha,
+    *,
+    signed_url=None,
 ):
     """
     Download a public GitHub repository
@@ -307,7 +312,7 @@ def download_repository_archive(
     """
     if not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", commit_sha):
         raise GitHubRepositoryError("A full Git commit identifier is required for archive download.")
-    archive_url = (
+    archive_url = signed_url or (
         f"{GITHUB_ARCHIVE_BASE}/"
         f"{owner}/{repository}/zip/"
         f"{commit_sha}"
@@ -499,5 +504,44 @@ def retrieve_public_repository(
             "branch": metadata["default_branch"],
             "repository_url": parsed["canonical_url"],
             "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
+        },
+    }
+
+
+def retrieve_pat_repository(repository_url, token):
+    """Fetch an exact revision with a fine-grained PAT held only in memory."""
+    parsed = parse_github_repository_url(repository_url)
+    owner, repository = parsed["owner"], parsed["repository"]
+    if owner in {".", ".."} or repository in {".", ".."}:
+        raise GitHubRepositoryError("Invalid GitHub repository path.")
+    api_url = f"{GITHUB_API_BASE}/repos/{owner}/{repository}"
+    headers = {**github_headers(), "Authorization": f"Bearer {token}"}
+    try:
+        with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=False, headers=headers) as client:
+            metadata = client.get(api_url)
+            if metadata.status_code != 200:
+                raise GitHubRepositoryError("GitHub denied access. Check the token, repository selection, and any required approval.")
+            branch = metadata.json().get("default_branch")
+            if not isinstance(branch, str) or not branch:
+                raise GitHubRepositoryError("GitHub did not provide a default branch.")
+            commit_sha = resolve_repository_commit(owner, repository, branch, token=token)
+            archive = client.get(f"{api_url}/zipball/{commit_sha}")
+            redirect = urlparse(archive.headers.get("location", ""))
+            if archive.status_code != 302 or redirect.scheme != "https" or redirect.netloc != "codeload.github.com":
+                raise GitHubRepositoryError("GitHub did not provide an approved archive URL.")
+        # The signed URL itself grants access. Never forward the PAT to the download host.
+        data = download_repository_archive(owner, repository, commit_sha, signed_url=redirect.geturl())
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise GitHubRepositoryError("GitHub repository download failed.") from None
+    return {
+        "full_name": f"{owner}/{repository}",
+        "repository_url": parsed["canonical_url"],
+        "default_branch": branch,
+        "archive_bytes": data,
+        "source_revision": {
+            "commit_sha": commit_sha,
+            "branch": branch,
+            "repository_url": parsed["canonical_url"],
+            "archive_sha256": hashlib.sha256(data).hexdigest(),
         },
     }

@@ -4,7 +4,7 @@ from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr
-from app.services.auth_service import check_origin, clear_session, provider_request, user_from_data, allowed_origins
+from app.services.auth_service import check_origin, clear_session, provider_request, user_from_data, allowed_origins, email_has_access
 
 router = APIRouter(prefix='/auth', tags=['Authentication'])
 
@@ -26,8 +26,7 @@ def request_recovery(body: RecoveryRequest, request: Request, response: Response
     if parsed.fragment or parsed.query or parsed.username or parsed.password or f'{parsed.scheme}://{parsed.netloc}' not in allowed_origins():
         raise HTTPException(status_code=503, detail='Password recovery is not configured correctly.')
     email = body.email.strip().lower()
-    allowed = {value.strip().lower() for value in os.getenv('AUTH_ALLOWED_EMAILS', '').split(',') if value.strip()}
-    if email in allowed:
+    if email_has_access(email):
         provider_request('POST', 'recover?' + urlencode({'redirect_to': redirect}), payload={'email': email})
     response.headers['Cache-Control'] = 'no-store'
     return {'message': 'If this email has access, a password-reset link will arrive shortly. Open only the newest email.'}
