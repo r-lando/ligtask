@@ -6,6 +6,20 @@ from app.services.report_service import (
 )
 
 
+def test_pdf_places_replacement_immediately_after_flagged_code():
+    from app.services.pdf_report_service import build_finding_section, create_styles
+
+    finding = make_sample_assessment()["findings"][0]
+    original = 'echo "<h1>Welcome, $name</h1>";'
+    replacement = "echo '<h1>Welcome, ' . htmlspecialchars($name) . '</h1>';"
+    finding["suggested_fix"] = {"original": original, "replacement": replacement}
+    section = build_finding_section(finding, 1, create_styles())
+    texts = [item.getPlainText() for item in section if hasattr(item, "getPlainText")]
+    index = next(i for i, text in enumerate(texts) if text.startswith("Flagged code"))
+    assert original in texts[index]
+    assert replacement in texts[index + 1]
+
+
 def test_dependency_coverage_label_matches_in_html_and_pdf(monkeypatch):
     from app.services.pdf_report_service import build_mechanism_status_table, create_styles
     assessment = make_sample_assessment()

@@ -1,6 +1,7 @@
 import {
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react'
 
 import type {
@@ -8,6 +9,7 @@ import type {
   FindingSeverity,
 } from '../types/assessment'
 import { findingReview } from '../services/findingExplanation'
+import { explainCvssVector } from '../services/cvssExplanation'
 
 
 interface FindingDetailScreenProps {
@@ -21,22 +23,22 @@ function severityColor(
 ) {
   switch (severity) {
     case 'CRITICAL':
-      return '#ef4444'
+      return '#b32640'
 
     case 'HIGH':
-      return '#f97316'
+      return '#a34613'
 
     case 'MEDIUM':
-      return '#eab308'
+      return '#795509'
 
     case 'LOW':
-      return '#22c55e'
+      return '#206944'
 
     case 'INFO':
       return '#3b82f6'
 
     default:
-      return '#64748b'
+      return '#5f556e'
   }
 }
 
@@ -79,7 +81,7 @@ function DetailItem({
 
       <div
         style={{
-          color: '#cbd5e1',
+          color: '#453b54',
           fontSize: 12,
           lineHeight: 1.6,
           overflowWrap: 'anywhere',
@@ -116,7 +118,7 @@ function Section({
       <h2
         style={{
           margin: '0 0 14px',
-          color: '#e2e8f0',
+          color: '#20182e',
           fontSize: 13,
           fontWeight: 700,
         }}
@@ -134,6 +136,9 @@ export default function FindingDetailScreen({
   finding,
   onBack,
 }: FindingDetailScreenProps) {
+  const [copyStatus, setCopyStatus] = useState('')
+  const suggestedFix = finding.suggested_fix
+  const cvssFactors = explainCvssVector(finding.cvss_vector)
   const pageRef =
     useRef<HTMLDivElement | null>(null)
 
@@ -253,7 +258,7 @@ export default function FindingDetailScreen({
         <h1
           style={{
             margin: '0 0 10px',
-            color: '#e2e8f0',
+            color: '#20182e',
             fontSize: 22,
             lineHeight: 1.35,
             fontWeight: 700,
@@ -395,10 +400,27 @@ export default function FindingDetailScreen({
 
 
           <Section title="What to check or fix">
+            {suggestedFix && (
+              <div className="suggested-fix">
+                <h3>Flagged code</h3>
+                <pre><code>{suggestedFix.original}</code></pre>
+                <h3>Suggested replacement</h3>
+                <pre><code>{suggestedFix.replacement}</code></pre>
+                <button type="button" onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(suggestedFix.replacement)
+                    setCopyStatus('Replacement copied.')
+                  } catch {
+                    setCopyStatus('Copy unavailable. Select the replacement text to copy it.')
+                  }
+                }}>Copy replacement</button>
+                <span role="status">{copyStatus}</span>
+              </div>
+            )}
             <p
               style={{
                 margin: 0,
-                color: '#cbd5e1',
+                color: '#453b54',
                 fontSize: 14,
                 lineHeight: 1.75,
                 maxWidth: '75ch',
@@ -437,7 +459,7 @@ export default function FindingDetailScreen({
                 <div
                   style={{
                     margin: 0,
-                    color: '#e2e8f0',
+                    color: '#20182e',
                     fontSize: 13,
                     fontWeight: 500,
                     lineHeight: 1.6,
@@ -464,7 +486,7 @@ export default function FindingDetailScreen({
 
                 <span
                   style={{
-                    color: '#94a3b8',
+                    color: '#554c65',
                   }}
                 >
                   {
@@ -483,7 +505,7 @@ export default function FindingDetailScreen({
                 <p
                   style={{
                     margin: 0,
-                    color: '#94a3b8',
+                    color: '#554c65',
                     fontSize: 12,
                     lineHeight: 1.7,
                   }}
@@ -550,10 +572,13 @@ export default function FindingDetailScreen({
           </Section>
 
 
-          {(finding.cvss_vector ||
-            finding.cvss_version ||
-            finding.cvss_score !== null) && (
-            <Section title="CVSS Information">
+          <Section title="Why this CVSS score?">
+            {finding.cvss_score == null ? (
+              <p>
+                No CVSS score is available for this finding. The {finding.severity.toLowerCase()} severity label
+                comes from the scan rule or finding data.
+              </p>
+            ) : (
               <div
                 style={{
                   display: 'flex',
@@ -582,9 +607,21 @@ export default function FindingDetailScreen({
                   }
                   mono
                 />
+                <p style={{ margin: 0 }}>
+                  {cvssFactors.length
+                    ? 'The recorded score uses the conditions and potential impacts below. These factors describe the vulnerability itself.'
+                    : 'This finding has a recorded score, but TALGED has no readable vector to explain its individual factors.'}
+                </p>
+                {cvssFactors.length > 0 && (
+                  <dl className="cvss-factors">
+                    {cvssFactors.map(({ key, label, value }) => (
+                      <div key={key}><dt>{label}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
+                )}
               </div>
-            </Section>
-          )}
+            )}
+          </Section>
 
 
           <Section title="Correlation & Provenance">

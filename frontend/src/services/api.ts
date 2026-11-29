@@ -1,5 +1,6 @@
 import type {
   AssessmentDetail,
+  AssessmentCheckCategory,
   AssessmentHistoryResponse,
 } from '../types/assessment'
 
@@ -11,9 +12,18 @@ export type AssessmentJob = {
   status: 'queued' | 'running' | 'completed' | 'failed'
   assessment_id: string | null
   error: string | null
+  stage?: string | null
+  created_at?: number
+  started_at?: number | null
+  finished_at?: number | null
 }
 
 export type AuthUser = { id: string; email: string }
+export type AccountAgreement = {
+  version: string
+  accepted: boolean
+  sections: { title: string; text: string }[]
+}
 let currentUser: AuthUser | null = null
 let sessionController = new AbortController()
 let refreshing: Promise<Response> | null = null
@@ -58,6 +68,31 @@ export async function getCurrentUser(): Promise<AuthUser> {
   return parseResponse<AuthUser>(await apiFetch(`${API_BASE_URL}/auth/me`))
 }
 
+export async function getAccountAgreement(signal?: AbortSignal): Promise<AccountAgreement> {
+  return parseResponse(await apiFetch(`${API_BASE_URL}/auth/agreement`, { signal }))
+}
+
+export async function acceptAccountAgreement(version: string): Promise<void> {
+  await parseResponse(await apiFetch(`${API_BASE_URL}/auth/agreement`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version }),
+  }))
+}
+
+export async function isSignupEnabled(): Promise<boolean> {
+  const result = await parseResponse<{ enabled: boolean }>(await fetch(`${API_BASE_URL}/auth/signup`))
+  return result.enabled
+}
+
+export async function createAccount(email: string, password: string): Promise<{ message: string }> {
+  return parseResponse(await fetch(`${API_BASE_URL}/auth/signup`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  }))
+}
+
 export async function signIn(email: string, password: string): Promise<AuthUser> {
   return parseResponse<AuthUser>(await fetch(`${API_BASE_URL}/auth/login`, {
     method: 'POST', credentials: 'include',
@@ -86,7 +121,7 @@ function rememberJob(jobId: string | null, key = pendingJobKey()) {
 
 export async function waitForAssessment(
   jobId: string,
-  onStatus: (status: AssessmentJob['status']) => void,
+  onStatus: (status: AssessmentJob['status'], stage: AssessmentJob['stage'], job: AssessmentJob) => void,
   signal?: AbortSignal,
 ): Promise<{ assessment_id: string }> {
   signal = signal ? AbortSignal.any([signal, sessionController.signal]) : sessionController.signal
@@ -101,7 +136,7 @@ export async function waitForAssessment(
     if (response.status === 404) rememberJob(null, storageKey)
     const job = await parseResponse<AssessmentJob>(response)
     signal?.throwIfAborted()
-    onStatus(job.status)
+    onStatus(job.status, job.stage, job)
     if (job.status === 'failed') {
       rememberJob(null, storageKey)
       throw new Error(job.error || 'Assessment failed. Please retry.')
@@ -178,6 +213,7 @@ export async function uploadRepository(
 
 export async function assessGitHubRepository(
   repositoryUrl: string,
+  token?: string,
 ): Promise<AssessmentJob> {
   const response = await apiFetch(
     `${API_BASE_URL}/assessments/github`,
@@ -185,6 +221,7 @@ export async function assessGitHubRepository(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { 'X-GitHub-Token': token } : {}),
       },
       body: JSON.stringify({
         repository_url: repositoryUrl,
@@ -197,9 +234,9 @@ export async function assessGitHubRepository(
   return job
 }
 
-export async function getAssessments(): Promise<AssessmentHistoryResponse> {
+export async function getAssessments(category?: AssessmentCheckCategory): Promise<AssessmentHistoryResponse> {
   const response = await apiFetch(
-    `${API_BASE_URL}/assessments`,
+    `${API_BASE_URL}/assessments${category ? '?category=' + encodeURIComponent(category) : ''}`,
   )
 
   return parseResponse<AssessmentHistoryResponse>(response)

@@ -13,6 +13,7 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def signed_in_api_user(monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: User("test-user", "test@example.com"))
+    monkeypatch.setattr("app.services.account_agreement.agreement_accepted", lambda *_: True)
     monkeypatch.setattr("app.api.assessments.assessment_owned_by", lambda assessment_id, user_id: True)
 
 
@@ -90,11 +91,11 @@ def test_api_health_degraded(monkeypatch):
 def test_api_list_assessments_pagination_valid(monkeypatch):
     monkeypatch.setattr(
         "app.api.assessments.get_assessments",
-        lambda limit, offset, user_id: [{"assessment_id": "test-1"}],
+        lambda limit, offset, user_id, category: [{"assessment_id": "test-1"}],
     )
     monkeypatch.setattr(
         "app.api.assessments.get_assessment_count",
-        lambda user_id: 1,
+        lambda user_id, category: 1,
     )
 
     response = client.get("/assessments?limit=10&offset=0")

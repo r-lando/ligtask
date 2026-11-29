@@ -10,11 +10,13 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import database_service, job_service
 from app.services.auth_service import User, require_user
+from app.services.assessment_progress import report_stage
 
 
 @pytest.fixture(autouse=True)
 def signed_in_job_user(monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: User("test-user", "test@example.com"))
+    monkeypatch.setattr("app.services.account_agreement.agreement_accepted", lambda *_: True)
 
 
 @pytest.fixture
@@ -23,6 +25,26 @@ def queue(monkeypatch, tmp_path):
     database_service.initialize_database()
     job_service.initialize_jobs()
     return job_service
+
+
+def test_running_job_exposes_reported_stage(queue, monkeypatch):
+    job_id = queue.reserve_job("GITHUB", "https://github.com/a/b")
+    assert queue.get_job(job_id)["started_at"] is None
+    job = queue.claim_job("worker")
+    assert queue.get_job(job_id)["stage"] == "preparing"
+    started_at = queue.get_job(job_id)["started_at"]
+    assert started_at >= queue.get_job(job_id)["created_at"]
+
+    def scan(_):
+        report_stage("source")
+        assert queue.get_job(job_id)["stage"] == "source"
+        report_stage("report")
+        return {"assessment_id": "result"}
+
+    monkeypatch.setattr(queue, "process_github_repository", scan)
+    assert queue.execute_job(job) == ("result", None)
+    assert queue.get_job(job_id)["stage"] == "report"
+    assert queue.get_job(job_id)["started_at"] == started_at
 
 
 def test_queue_capacity_is_atomic_and_shared(queue, monkeypatch):

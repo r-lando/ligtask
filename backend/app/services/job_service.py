@@ -1,7 +1,9 @@
 """SQLite-backed assessment queue with bounded admission and worker leases."""
 
 import logging
+import json
 import os
+import sqlite3
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +14,8 @@ from threading import Event, Thread
 from fastapi import HTTPException, UploadFile
 
 from app.services import database_service as database
-from app.services.github_service import parse_github_repository_url, GitHubRepositoryError
+from app.services.assessment_progress import progress_callback
+from app.services.github_service import parse_github_repository_url, GitHubRepositoryError, retrieve_pat_repository
 from app.services.repository_service import (
     MAX_UPLOAD_SIZE,
     _process_repository,
@@ -52,6 +55,10 @@ def initialize_jobs():
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(assessment_jobs)")}
         if "user_id" not in columns:
             connection.execute("ALTER TABLE assessment_jobs ADD COLUMN user_id TEXT")
+        if "stage" not in columns:
+            connection.execute("ALTER TABLE assessment_jobs ADD COLUMN stage TEXT")
+        if "started_at" not in columns:
+            connection.execute("ALTER TABLE assessment_jobs ADD COLUMN started_at REAL")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_created ON assessment_jobs(user_id, created_at)")
 
 
@@ -113,19 +120,46 @@ def reserve_job(input_type, input_value, status="queued", user_id=None):
 def get_job(job_id, user_id=None):
     with job_connection() as connection:
         row = connection.execute(
-            "SELECT id AS job_id, status, assessment_id, error FROM assessment_jobs WHERE id = ? "
+            "SELECT id AS job_id, status, stage, assessment_id, error, created_at, started_at, "
+            "CASE WHEN status IN ('completed', 'failed') THEN updated_at END AS finished_at "
+            "FROM assessment_jobs WHERE id = ? "
             "AND (? IS NULL OR user_id = ?)",
             (job_id, user_id, user_id),
         ).fetchone()
     return dict(row) if row else None
 
 
-def submit_github(repository_url, user_id=None):
+def submit_github(repository_url, user_id=None, *, token=None):
     try:
         parsed = parse_github_repository_url(repository_url)
     except GitHubRepositoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    job_id = reserve_job("GITHUB", parsed["canonical_url"], user_id=user_id)
+    if token is None:
+        return get_job(reserve_job("GITHUB", parsed["canonical_url"], user_id=user_id))
+    job_id = reserve_job("GITHUB_ARCHIVE", parsed["canonical_url"], "uploading", user_id=user_id)
+    try:
+        repository = retrieve_pat_repository(parsed["canonical_url"], token)
+        path = archive_path(job_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as target:
+            target.write(repository.pop("archive_bytes"))
+            target.flush()
+            os.fsync(target.fileno())
+        with job_connection() as connection:
+            updated = connection.execute(
+                "UPDATE assessment_jobs SET input_value = ?, status = 'queued', updated_at = ? "
+                "WHERE id = ? AND status = 'uploading'",
+                (json.dumps(repository), time.time(), job_id),
+            )
+            if updated.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Assessment staging expired. Please try again.")
+    except BaseException as exc:
+        remove_archive(job_id)
+        with job_connection() as connection:
+            connection.execute("DELETE FROM assessment_jobs WHERE id = ? AND status IN ('uploading', 'failed')", (job_id,))
+        if isinstance(exc, GitHubRepositoryError):
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        raise
     return get_job(job_id)
 
 
@@ -181,17 +215,35 @@ def claim_job(owner):
         ).fetchone()
         if row is None:
             return None
+        started_at = time.time()
         connection.execute(
-            "UPDATE assessment_jobs SET status = 'running', owner = ?, updated_at = ? WHERE id = ?",
-            (owner, time.time(), row["id"]),
+            "UPDATE assessment_jobs SET status = 'running', stage = 'preparing', owner = ?, "
+            "started_at = ?, updated_at = ? WHERE id = ?",
+            (owner, started_at, started_at, row["id"]),
         )
-        return dict(row)
+        return {**dict(row), "owner": owner}
 
 
 def execute_job(job):
+    def update_stage(stage):
+        try:
+            with job_connection() as connection:
+                connection.execute(
+                    "UPDATE assessment_jobs SET stage = ? WHERE id = ? AND status = 'running' AND owner = ?",
+                    (stage, job["id"], job.get("owner")),
+                )
+        except sqlite3.Error:
+            logger.exception("Could not update the stage for assessment job %s", job["id"])
+
+    token = progress_callback.set(update_stage)
     try:
         if job["input_type"] == "GITHUB":
             result = process_github_repository(job["input_value"])
+        elif job["input_type"] == "GITHUB_ARCHIVE":
+            repository = json.loads(job["input_value"])
+            repository["archive_bytes"] = archive_path(job["id"]).read_bytes()
+            revision = repository["source_revision"]
+            result = process_github_repository(revision["repository_url"], staged_repository=repository)
         else:
             with archive_path(job["id"]).open("rb") as source:
                 result = _process_repository(UploadFile(file=source, filename=job["input_value"]))
@@ -208,6 +260,7 @@ def execute_job(job):
         logger.exception("Assessment job %s failed", job["id"])
         return None, "Assessment could not be completed. Please retry."
     finally:
+        progress_callback.reset(token)
         remove_archive(job["id"])
 
 

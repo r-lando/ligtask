@@ -3,6 +3,8 @@ import subprocess
 import re
 from pathlib import Path
 
+from app.services.php_remediation import php_echo_remediation
+
 
 SEMGREP_TIMEOUT_SECONDS = 120
 
@@ -209,6 +211,7 @@ def run_semgrep(repository_path: Path):
                 ),
                 "match_start": [finding.get("start", {}).get("line"), finding.get("start", {}).get("col")],
                 "match_end": [finding.get("end", {}).get("line"), finding.get("end", {}).get("col")],
+                "suggested_fix": php_echo_remediation(finding, repository_path),
                 "severity": finding.get(
                     "extra",
                     {},

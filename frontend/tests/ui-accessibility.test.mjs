@@ -77,14 +77,16 @@ test('responsive and motion alternatives remain in shared styles', async () => {
   assert.doesNotMatch(css, /animation-duration: \.01ms/)
 })
 
-test('secondary text token meets normal text contrast on dark surfaces', async () => {
+test('secondary text token meets normal text contrast on theme surfaces', async () => {
   const css = await load('index.css')
   const muted = css.match(/--text-muted:\s*#([0-9a-f]{6})/)[1]
   const luminance = hex => {
     const [r,g,b] = hex.match(/../g).map(c => parseInt(c,16)/255).map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
     return .2126*r+.7152*g+.0722*b
   }
-  for (const background of ['0c0a14', '13101e', '1b1629', '241c35']) {
-    assert.ok((luminance(muted)+.05)/(luminance(background)+.05) >= 4.5)
+  for (const token of ['base', 'surface', 'surface-2', 'surface-3']) {
+    const background = css.match(new RegExp(`--bg-${token}:\\s*#([0-9a-f]{6})`))[1]
+    const values = [luminance(muted), luminance(background)].sort((a,b) => b-a)
+    assert.ok((values[0]+.05)/(values[1]+.05) >= 4.5)
   }
 })

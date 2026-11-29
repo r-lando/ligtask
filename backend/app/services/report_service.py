@@ -921,13 +921,12 @@ def generate_assessment_html(
             TALGED processes submitted
             repository contents temporarily
             for security assessment purposes.
-            Repository source code and uploaded
-            repository archives are not
-            permanently stored by the platform.
+            Temporary repository copies and uploaded archives are deleted after assessment.
             Persisted assessment records contain
             only security findings and
             assessment-related metadata needed
-            for result retrieval and reporting.
+            for result retrieval and reporting. Saved findings may include short flagged
+            snippets alongside suggested fixes.
         </p>
 
         <p>
