@@ -1,5 +1,6 @@
 ﻿import re
 
+import shlex
 from pathlib import Path
 
 
@@ -25,6 +26,12 @@ CONFIG_RULES = [
         ),
     },
     {
+        "id": "docker-credential-arg-env",
+        "title": "Possible Credential in Docker Build Configuration",
+        "severity": "MEDIUM",
+        "message": "A Dockerfile instruction declares a variable whose name suggests a credential.",
+    },
+    {
         "id": "docker-add-instead-of-copy",
         "title": "Docker ADD Instruction Used",
         "severity": "LOW",
@@ -35,6 +42,59 @@ CONFIG_RULES = [
         ),
     },
 ]
+
+
+SENSITIVE_DOCKER_VARIABLE = re.compile(
+    r"(?:^|_)(?:PASSWORD|PASSWD|TOKEN|SECRET|SECRET_KEY|PRIVATE_KEY|API_KEY|ACCESS_KEY(?:_ID)?)$",
+    re.IGNORECASE,
+)
+DOCKER_VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+
+
+def docker_credential_declarations(lines):
+    """Yield instruction locations and sensitive variable names without values."""
+    pending = None
+    heredoc_end = None
+    escape = "\\"
+    for line_number, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if heredoc_end is not None:
+            if stripped == heredoc_end:
+                heredoc_end = None
+            continue
+        if not stripped or stripped.startswith("#"):
+            if line_number == 1 and re.fullmatch(r"#\s*escape\s*=\s*`", stripped, re.IGNORECASE):
+                escape = "`"
+            continue
+        start_line, instruction = pending or (line_number, "")
+        if stripped.endswith(escape) and not stripped.endswith(escape * 2):
+            pending = (start_line, instruction + stripped[:-1] + " ")
+            continue
+        pending = None
+        parts = (instruction + stripped).split(None, 1)
+        if len(parts) != 2:
+            continue
+        opcode, arguments = parts[0].upper(), parts[1]
+        if opcode in {"RUN", "COPY", "ADD"}:
+            marker = re.match(r"(?:--[\w-]+=[^\s]+\s+)*<<-?['\"]?([\w-]+)", arguments)
+            if marker:
+                heredoc_end = marker[1]
+        if opcode not in {"ARG", "ENV"}:
+            continue
+        try:
+            words = shlex.split(arguments)
+        except ValueError:
+            continue
+        if not words:
+            continue
+        # Legacy ENV uses the first word as the name and the rest as its value.
+        declarations = words if opcode == "ENV" and "=" in words[0] else words[:1]
+        for declaration in declarations:
+            name, separator, _ = declaration.partition("=")
+            if opcode == "ENV" and "=" in words[0] and not separator:
+                continue
+            if DOCKER_VARIABLE_NAME.fullmatch(name) and SENSITIVE_DOCKER_VARIABLE.search(name):
+                yield start_line, opcode, name
 
 
 def read_dockerfile(path: Path):
@@ -281,6 +341,12 @@ def analyze_dockerfile(
                         line_number,
                     )
                 )
+
+    credential_rule = find_rule("docker-credential-arg-env")
+    for line_number, opcode, name in docker_credential_declarations(lines):
+        finding = create_finding(credential_rule, relative_path, line_number)
+        finding["message"] += f" Variable: {name} ({opcode})."
+        findings.append(finding)
 
     return {
         "status": "completed",
