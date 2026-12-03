@@ -113,6 +113,19 @@ REMEDIATION_RULES = {
         "reference_type": "TALGED Rule Guidance",
     },
 
+    "docker-credential-arg-env": {
+        "description": (
+            "A variable name in a Dockerfile ARG or ENV instruction suggests a credential. "
+            "Build arguments or environment variables can leave sensitive data in build metadata or images. "
+            "The variable name alone cannot confirm a real credential."
+        ),
+        "recommendation": (
+            "Use a Docker build secret mount for build-time credentials. Supply runtime credentials "
+            "through the deployment environment’s secret management. If a real credential was exposed, rotate it."
+        ),
+        "reference_type": "TALGED Rule Guidance",
+    },
+
     "docker-add-instead-of-copy": {
         "description": (
             "The Dockerfile uses ADD even though its "
@@ -445,6 +458,9 @@ def enrich_finding(finding):
                 finding
             )
         )
+
+    if rule_id == "docker-credential-arg-env" and finding.get("message"):
+        description = f"{finding['message']} {description}"
 
     enriched["description"] = (
         description
