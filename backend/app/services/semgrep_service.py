@@ -3,7 +3,9 @@ import subprocess
 import re
 from pathlib import Path
 
-SEMGREP_TIMEOUT_SECONDS = 120
+# Bound each rule/file check independently of the full scanner process.
+SEMGREP_RULE_TIMEOUT_SECONDS = 20
+SEMGREP_TIMEOUT_SECONDS = 180
 EXPECTED_SKIP_REASONS = (
     "semgrepignore_patterns_match",
     "cli_include_flags_do_not_match",
@@ -121,6 +123,8 @@ def run_semgrep(repository_path: Path):
         str(SEMGREP_RULES_PATH),
         "--json",
         "--verbose",
+        "--timeout",
+        str(SEMGREP_RULE_TIMEOUT_SECONDS),
         str(repository_path),
     ]
 

@@ -12,6 +12,7 @@ def test_direct_sanitizer_does_not_hide_raw_or_modified_html(tmp_path):
         "fake.js": "const DOMPurify = {sanitize: x => x}; el.innerHTML = DOMPurify.sanitize(input);",
         "options.js": "import DOMPurify from 'dompurify'; el.innerHTML = DOMPurify.sanitize(input, options);",
         "config.js": "import DOMPurify from 'dompurify'; DOMPurify.setConfig(options); el.innerHTML = DOMPurify.sanitize(input);",
+        "config-after.js": "import DOMPurify from 'dompurify'; el.innerHTML = DOMPurify.sanitize(input); DOMPurify.setConfig(options);",
         "hook.js": "import DOMPurify from 'dompurify'; DOMPurify.addHook('uponSanitizeAttribute', handler); el.innerHTML = DOMPurify.sanitize(input);",
         "neighbor.js": "import DOMPurify from 'dompurify'; el.innerHTML = input; other.innerHTML = DOMPurify.sanitize(input);",
         "shadow.js": "import DOMPurify from 'dompurify'; function render(DOMPurify, input) { el.innerHTML = DOMPurify.sanitize(input); }",

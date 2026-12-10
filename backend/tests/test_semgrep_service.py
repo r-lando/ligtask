@@ -52,6 +52,7 @@ def test_run_semgrep_uses_frozen_local_ruleset(
     assert result["scan_status"] == "completed"
     assert command[0] == "semgrep"
     assert "--config" in command
+    assert command[command.index("--timeout") + 1] == str(semgrep_service.SEMGREP_RULE_TIMEOUT_SECONDS)
 
     config_index = command.index("--config")
 

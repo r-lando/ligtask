@@ -41,14 +41,20 @@ rules:
       - pattern-not-inside: |
           import $PURIFY from 'dompurify';
           ...
-    - pattern-inside: |
-        ...
-        $PURIFY.setConfig(...);
-        ...
-    - pattern-inside: |
-        ...
-        $PURIFY.addHook(...);
-        ...
+    - pattern-either:
+      - pattern-inside: |
+          $PURIFY.setConfig(...);
+          ...
+      - pattern-inside: |
+          ...
+          $PURIFY.setConfig(...);
+    - pattern-either:
+      - pattern-inside: |
+          $PURIFY.addHook(...);
+          ...
+      - pattern-inside: |
+          ...
+          $PURIFY.addHook(...);
     - patterns:
       - pattern: $EL.innerHTML = $PURIFY.sanitize($INPUT);
       - pattern-inside: |
@@ -59,32 +65,47 @@ rules:
           (..., $PURIFY, ...) => { ... }
     - patterns:
       - pattern: $EL.innerHTML = $PURIFY.sanitize($INPUT);
-      - pattern-inside: |
-          ...
-          const $PURIFY = $LOCAL;
-          ...
+      - pattern-either:
+        - pattern-inside: |
+            const $PURIFY = $LOCAL;
+            ...
+        - pattern-inside: |
+            ...
+            const $PURIFY = $LOCAL;
     - patterns:
       - pattern: $EL.innerHTML = $PURIFY.sanitize($INPUT);
-      - pattern-inside: |
-          ...
-          let $PURIFY = $LOCAL;
-          ...
+      - pattern-either:
+        - pattern-inside: |
+            let $PURIFY = $LOCAL;
+            ...
+        - pattern-inside: |
+            ...
+            let $PURIFY = $LOCAL;
     - patterns:
       - pattern: $EL.innerHTML = $PURIFY.sanitize($INPUT);
-      - pattern-inside: |
-          ...
-          var $PURIFY = $LOCAL;
-          ...
+      - pattern-either:
+        - pattern-inside: |
+            var $PURIFY = $LOCAL;
+            ...
+        - pattern-inside: |
+            ...
+            var $PURIFY = $LOCAL;
     - patterns:
       - pattern-either:
         - pattern: $EL.innerHTML = $PURIFY.sanitize($INPUT);
         - pattern: $EL.outerHTML = $PURIFY.sanitize($INPUT);
         - pattern: document.write($PURIFY.sanitize($INPUT));
+      - pattern-either:
+        - pattern-inside: |
+            $PURIFY = $LOCAL;
+            ...
+        - pattern-inside: |
+            ...
+            $PURIFY = $LOCAL;
+    - pattern-either:
+      - pattern-inside: |
+          $PURIFY.sanitize = $REPLACEMENT;
+          ...
       - pattern-inside: |
           ...
-          $PURIFY = $LOCAL;
-          ...
-    - pattern-inside: |
-        ...
-        $PURIFY.sanitize = $REPLACEMENT;
-        ...
+          $PURIFY.sanitize = $REPLACEMENT;
