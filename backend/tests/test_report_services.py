@@ -6,7 +6,7 @@ from app.services.report_service import (
 )
 
 
-def test_pdf_places_replacement_immediately_after_flagged_code():
+def test_pdf_shows_guidance_without_legacy_replacement():
     from app.services.pdf_report_service import build_finding_section, create_styles
 
     finding = make_sample_assessment()["findings"][0]
@@ -15,9 +15,19 @@ def test_pdf_places_replacement_immediately_after_flagged_code():
     finding["suggested_fix"] = {"original": original, "replacement": replacement}
     section = build_finding_section(finding, 1, create_styles())
     texts = [item.getPlainText() for item in section if hasattr(item, "getPlainText")]
-    index = next(i for i, text in enumerate(texts) if text.startswith("Flagged code"))
-    assert original in texts[index]
-    assert replacement in texts[index + 1]
+    assert any("How to address this finding" in text for text in texts)
+    assert not any(original in text or replacement in text for text in texts)
+
+
+def test_pdf_labels_identical_guidance_as_suggested_next_step():
+    from app.services.pdf_report_service import build_finding_section, create_styles
+
+    finding = make_sample_assessment()["findings"][0]
+    action = "Check the flagged setting before deployment."
+    finding.update(recommendation=action, recommended_action=action)
+    section = build_finding_section(finding, 1, create_styles())
+    texts = [item.getPlainText() for item in section if hasattr(item, "getPlainText")]
+    assert [text for text in texts if action in text] == [f"Suggested next step: {action}"]
 
 
 def test_dependency_coverage_label_matches_in_html_and_pdf(monkeypatch):

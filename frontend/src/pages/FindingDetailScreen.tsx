@@ -1,7 +1,6 @@
 import {
   useLayoutEffect,
   useRef,
-  useState,
 } from 'react'
 
 import type {
@@ -136,8 +135,6 @@ export default function FindingDetailScreen({
   finding,
   onBack,
 }: FindingDetailScreenProps) {
-  const [copyStatus, setCopyStatus] = useState('')
-  const suggestedFix = finding.suggested_fix
   const cvssFactors = explainCvssVector(finding.cvss_vector)
   const pageRef =
     useRef<HTMLDivElement | null>(null)
@@ -399,37 +396,22 @@ export default function FindingDetailScreen({
           </Section>
 
 
-          <Section title="What to check or fix">
-            {suggestedFix && (
-              <div className="suggested-fix">
-                <h3>Flagged code</h3>
-                <pre><code>{suggestedFix.original}</code></pre>
-                <h3>Suggested replacement</h3>
-                <pre><code>{suggestedFix.replacement}</code></pre>
-                <button type="button" onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(suggestedFix.replacement)
-                    setCopyStatus('Replacement copied.')
-                  } catch {
-                    setCopyStatus('Copy unavailable. Select the replacement text to copy it.')
-                  }
-                }}>Copy replacement</button>
-                <span role="status">{copyStatus}</span>
-              </div>
+          <Section title="How to address this finding">
+            {(!finding.recommended_action || finding.recommended_action !== finding.recommendation) && (
+              <p
+                style={{
+                  margin: 0,
+                  color: '#453b54',
+                  fontSize: 14,
+                  lineHeight: 1.75,
+                  maxWidth: '75ch',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {finding.recommendation ||
+                  'Review the identified security issue and apply an appropriate secure implementation.'}
+              </p>
             )}
-            <p
-              style={{
-                margin: 0,
-                color: '#453b54',
-                fontSize: 14,
-                lineHeight: 1.75,
-                maxWidth: '75ch',
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {finding.recommendation ||
-                'Review the identified security issue and apply an appropriate secure implementation.'}
-            </p>
 
             {finding.recommended_action && (
               <div

@@ -320,7 +320,7 @@ function PrivacyScreen({ navigate }: { navigate: (s: Screen) => void }) {
     },
     {
       title: 'Saved Reports',
-      desc: 'Saved findings may include short flagged code snippets alongside suggested fixes.',
+      desc: 'Saved reports include findings and guidance on what to change.',
     },
     {
       title: 'Repository access',
@@ -878,7 +878,7 @@ function RepositoryScreen({
                 }}
               >
                 Repository contents are processed temporarily and automatically
-                deleted after assessment. Reports may retain short flagged snippets alongside suggested fixes.
+                deleted after assessment. Reports retain findings and remediation guidance.
               </div>
             </div>
           </div>
@@ -1694,7 +1694,7 @@ function ScanningScreen({
                 }}
               >
                 Repository contents are processed temporarily and automatically
-                deleted after assessment. Reports may retain short flagged snippets alongside suggested fixes.
+                deleted after assessment. Reports retain findings and remediation guidance.
               </div>
             </Card>
           </div>

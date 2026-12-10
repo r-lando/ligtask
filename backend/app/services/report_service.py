@@ -925,8 +925,7 @@ def generate_assessment_html(
             Persisted assessment records contain
             only security findings and
             assessment-related metadata needed
-            for result retrieval and reporting. Saved findings may include short flagged
-            snippets alongside suggested fixes.
+            for result retrieval and reporting.
         </p>
 
         <p>

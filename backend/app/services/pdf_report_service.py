@@ -1323,15 +1323,6 @@ def build_finding_section(
         )
     )
 
-    suggested_fix = finding.get("suggested_fix")
-    if suggested_fix:
-        for label, key in (("Flagged code", "original"), ("Suggested replacement", "replacement")):
-            elements.append(paragraph(
-                f"<b>{label}</b><br/><font face='Courier'>{escape(suggested_fix[key])}</font>",
-                styles["FindingBody"],
-                allow_markup=True,
-            ))
-
     recommendation = escape(
         safe_text(
             finding.get(
@@ -1340,16 +1331,22 @@ def build_finding_section(
         )
     )
 
-    elements.append(
-        paragraph(
-            (
-                "<b>Recommendation:</b> "
-                f"{recommendation}"
-            ),
+    action = finding.get("recommended_action")
+    if not action or action != finding.get("recommendation"):
+        elements.append(
+            paragraph(
+                f"<b>How to address this finding:</b> {recommendation}",
+                styles["FindingBody"],
+                allow_markup=True,
+            )
+        )
+
+    if action:
+        elements.append(paragraph(
+            f"<b>Suggested next step:</b> {escape(safe_text(action))}",
             styles["FindingBody"],
             allow_markup=True,
-        )
-    )
+        ))
 
     source_rule_ids = finding.get(
         "source_rule_ids",
@@ -1721,7 +1718,7 @@ def generate_assessment_pdf(
         "Persisted assessment records contain "
         "only security findings and "
         "assessment-related metadata required "
-        "for result retrieval and reporting, including short flagged snippets with suggested fixes. "
+        "for result retrieval and reporting. "
         "Detected secret values are excluded "
         "from assessment results and reports."
     )

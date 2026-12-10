@@ -1,7 +1,6 @@
 from copy import deepcopy
 
-from app.services.php_remediation import is_php_echo_rule
-
+from app.services.sast_guidance import semgrep_next_step
 
 # Exact known rule IDs only; never infer a fix from an arbitrary title/message.
 TARGETED_GUIDANCE = {
@@ -121,7 +120,8 @@ REMEDIATION_RULES = {
         ),
         "recommendation": (
             "Use a Docker build secret mount for build-time credentials. Supply runtime credentials "
-            "through the deployment environment’s secret management. If a real credential was exposed, rotate it."
+            "through the deployment environment’s secret management. If a real credential was exposed, rotate it. "
+            "Rebuild the image and check that the credential is absent from its configuration and build metadata."
         ),
         "reference_type": "TALGED Rule Guidance",
     },
@@ -219,58 +219,6 @@ REMEDIATION_RULES = {
 }
 
 
-def get_default_recommended_action(finding, predefined_rule=None):
-    """
-    Provide a short, plain-language action the user
-    can take, separate from the fuller prose
-    recommendation.
-    """
-    if predefined_rule and predefined_rule.get("action"):
-        return (
-            predefined_rule["action"]
-        )
-
-    category = (
-        finding.get(
-            "category",
-            "",
-        )
-        or finding.get(
-            "rule_id",
-            "",
-        )
-    ).upper()
-
-    if category == "DEPENDENCY":
-        return (
-            "Update this dependency to a version "
-            "without the known flaw."
-        )
-
-    if category == "SECRET":
-        return (
-            "Remove the secret from the code and "
-            "rotate it if it may still be active."
-        )
-
-    if category == "SAST":
-        return (
-            "Review the flagged code and apply the "
-            "fix described in the guidance."
-        )
-
-    if category == "CONFIGURATION":
-        return (
-            "Adjust the configuration to the safe "
-            "values described above."
-        )
-
-    return (
-        "Review this finding and follow its "
-        "remediation guidance."
-    )
-
-
 def get_default_description(finding):
     """
     Create a safe fallback description using
@@ -298,48 +246,35 @@ def get_default_recommendation(finding):
     ).upper()
 
     if category == "DEPENDENCY":
-        package = finding.get("package")
-
-        if package:
-            return (
-                f"Review the advisory affecting "
-                f"{package} and update the dependency "
-                f"to a non-affected version when "
-                f"appropriate."
-            )
-
+        package = finding.get("package") or "the affected package"
+        version = finding.get("version")
+        installed = f"{package} (installed version {version})" if version else package
         return (
-            "Review the vulnerability advisory and "
-            "update the affected dependency to a "
-            "non-affected version when appropriate."
+            f"Check the advisory for a patched version of {installed}. If one is listed, "
+            "update the dependency and its lockfile, run your tests, and scan again. "
+            "If the advisory lists no patch, check for a workaround."
         )
 
     if category == "SAST":
         return (
-            "Review the affected code and the "
-            "scanner-provided guidance, then apply "
-            "an appropriate secure implementation."
+            "Open the flagged line and read the scanner message to identify the behavior it detected. "
+            "Use the guidance for your language or framework, then test that the feature still works and scan again."
         )
 
     if category == "SECRET":
         return (
-            "Remove the sensitive value from tracked "
-            "repository files and rotate the "
-            "credential if it is valid."
+            "Check with the credential owner whether this is a real secret. If it is, revoke or rotate it "
+            "with the provider and move its replacement to protected storage. Scan again to check that "
+            "the value is gone from the submitted files."
         )
 
     if category == "CONFIGURATION":
         return (
-            "Review the affected configuration and "
-            "apply the recommended secure "
-            "configuration for the identified issue."
+            "Open the reported configuration file and check whether the setting is used in your deployment. "
+            "Follow the scanner guidance, then verify the effective setting after deployment."
         )
 
-    return (
-        "Review the finding and apply an appropriate "
-        "security remediation based on the affected "
-        "component."
-    )
+    return "Review the scanner message and the reported location before deciding what to change."
 
 
 def determine_guidance_source(
@@ -373,45 +308,76 @@ def determine_guidance_source(
     return "Scanner Finding"
 
 
+RULE_ACTIONS = {
+    "browser-html-write": "Check what supplies the inserted value. If the page should display plain text, use textContent.",
+    "docker-container-root": "Set a dedicated non-root user in the Dockerfile and verify that the container still runs.",
+    "docker-root-user": "Set a dedicated non-root user in the Dockerfile and verify that the container still runs.",
+    "docker-latest-tag": "Replace the latest tag with an explicit supported image version, then rebuild and test the image.",
+    "docker-add-instead-of-copy": "Use COPY for local files unless the build relies on ADD to download or unpack them.",
+    "aws-access-key-id": "Ask the AWS account owner whether the flagged key ID belongs to an active credential. If its secret key was exposed, replace the credential.",
+    "private-key": "Confirm with the key owner whether this is a private key in use. If it was exposed, replace it and remove it from the repository.",
+    "database-connection-string": "Check whether the connection string contains real credentials. If so, rotate them and load the replacement through protected configuration.",
+    "firebase-browser-config": "Check which Firebase services the key can access, and verify that database and storage rules protect user data.",
+    "docker-credential-arg-env": (
+        "Check whether the flagged Dockerfile variable holds a real credential. "
+        "If it does, move it to Docker build secrets or your deployment’s secret manager, "
+        "depending on when it’s used."
+    ),
+}
+
+
 def get_default_recommended_action(finding):
     """
     Provide a short, plain-language action a
     developer can take right away, kept separate
     from the longer recommendation prose.
     """
+    specific_action = RULE_ACTIONS.get(finding.get("rule_id"))
+    if specific_action:
+        return specific_action
+
     category = finding.get(
         "category",
         "",
     ).upper()
 
     if category == "DEPENDENCY":
+        package = finding.get("package") or "the affected package"
         return (
-            "Update the affected dependency to a "
-            "secure version."
+            f"Check the advisory for a fixed version of {package}. "
+            "If one is available, update the package and its lockfile. If there is no fix, check for a workaround."
         )
 
     if category == "SAST":
+        if finding.get("scanner") == "Semgrep":
+            action = semgrep_next_step(finding.get("rule_id"), finding.get("rule_cwe"))
+            if action:
+                return action
         return (
-            "Review the flagged code and fix the "
-            "unsafe pattern."
+            "Open the flagged line and use the scanner message to see what triggered the finding. "
+            "If the issue applies, follow the fix guidance and test the change."
         )
 
     if category == "SECRET":
         return (
-            "Check whether this is a private credential; replace it if exposed."
+            "Ask the credential owner whether the flagged value is real. "
+            "If it is, revoke or replace it with the provider and remove it from the repository."
         )
 
     if category == "CONFIGURATION":
         return (
-            "Apply the recommended secure "
-            "configuration to the affected file."
+            "Check the setting used in your deployment."
         )
 
     return (
-        "Review this finding and apply the "
-        "suggested fix."
+        "Review the scanner message and the reported location."
     )
 
+
+def is_php_echo_rule(rule_id):
+    rule_id = str(rule_id or "")
+    qualified = "php.lang.security.injection.echoed-request"
+    return rule_id in {"echoed-request", qualified} or rule_id.endswith("." + qualified)
 
 def enrich_finding(finding):
     """
@@ -483,9 +449,27 @@ def enrich_finding(finding):
         )
     )
 
-    if rule_id == "firebase-browser-config":
-        enriched["recommended_action"] = "Review Firebase access rules and key restrictions; public configuration alone is not a private-secret leak."
     canonical_rule = str(rule_id or "").removeprefix("backend.")
+    rule_remediation = enriched.pop("rule_remediation", None)
+    enriched.pop("rule_cwe", None)
+    if (finding.get("scanner") == "Semgrep"
+            and canonical_rule.rsplit(".", 1)[-1].startswith("talged-")
+            and isinstance(rule_remediation, str) and rule_remediation):
+        enriched["recommendation"] = rule_remediation
+        enriched["recommended_action"] = rule_remediation
+        enriched["guidance_source"] = "TALGED SAST Rule"
+    if finding.get("scanner") == "Semgrep" and canonical_rule.endswith("talged-django-session-cookie-httponly-disabled"):
+        enriched["title"] = "Django Session Cookie HttpOnly Disabled"
+        enriched["description"] = "This settings file explicitly disables HttpOnly, which allows client-side scripts to read the session cookie if these settings are active."
+        enriched["recommendation"] = "Set SESSION_COOKIE_HTTPONLY = True in the active Django settings and verify the HttpOnly flag on the deployed session cookie."
+        enriched["recommended_action"] = "Restore HttpOnly for Django session cookies."
+        enriched["guidance_source"] = "TALGED SAST Rule"
+    if finding.get("scanner") == "Semgrep" and canonical_rule.endswith("talged-php-session-cookie-httponly-disabled"):
+        enriched["title"] = "PHP Session Cookie HttpOnly Disabled"
+        enriched["description"] = "PHP code explicitly disables HttpOnly for session cookies. If this setting takes effect, client-side scripts can read the session cookie."
+        enriched["recommendation"] = "Set session.cookie_httponly to 1 before starting the session and verify the HttpOnly flag on the deployed session cookie."
+        enriched["recommended_action"] = "Enable HttpOnly for PHP session cookies."
+        enriched["guidance_source"] = "TALGED SAST Rule"
     family = TARGETED_RULES.get(canonical_rule)
     if finding.get("category") == "SAST" and family:
         guidance = TARGETED_GUIDANCE[family]
@@ -495,12 +479,15 @@ def enrich_finding(finding):
         # Keep scanner description/message, locations, severity and evidence intact.
     if finding.get("scanner") == "Semgrep" and is_php_echo_rule(rule_id):
         enriched["recommendation"] = (
-            "Check where this value is rendered. For text inside an HTML element, "
-            "escape only the dynamic value and preserve the static tags. For a URL, "
-            "validate the destination and allowed schemes before escaping the HTML attribute. "
-            "Review and test any suggested replacement in the rendered page."
+            "Check where the page displays the user input. For ordinary text inside an HTML element, "
+            "encode the user input so the browser displays it as text. For a URL, "
+            "check the destination and allowed schemes before encoding the HTML attribute. "
+            "Verify that input containing angle brackets displays as text and the page layout still works."
         )
-        enriched["recommended_action"] = "Choose encoding for the actual output context."
+        enriched["recommended_action"] = (
+            "Check where the page displays the input. If it appears as ordinary text, "
+            "HTML-encode it before displaying it."
+        )
     return enriched
 
 
