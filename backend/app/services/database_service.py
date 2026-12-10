@@ -260,9 +260,6 @@ def initialize_database():
                 """
             )
 
-        if "suggested_fix_json" not in finding_columns:
-            cursor.execute("ALTER TABLE findings ADD COLUMN suggested_fix_json TEXT;")
-
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS assessment_owners (
                 assessment_id TEXT PRIMARY KEY,
@@ -543,11 +540,9 @@ def save_assessment(
                     description,
                     recommendation,
                     guidance_source,
-                    recommended_action,
-                    suggested_fix_json
+                    recommended_action
                 )
                 VALUES (
-                    ?,
                     ?,
                     ?,
                     ?,
@@ -634,7 +629,6 @@ def save_assessment(
                     finding.get(
                         "recommended_action"
                     ),
-                    serialize_json(finding.get("suggested_fix")),
                 ),
             )
 
@@ -821,7 +815,6 @@ def row_to_finding(row):
         "recommended_action": (
             row["recommended_action"]
         ),
-        "suggested_fix": deserialize_json(row["suggested_fix_json"]),
     }
 
 

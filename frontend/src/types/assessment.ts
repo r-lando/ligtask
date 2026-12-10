@@ -96,7 +96,6 @@ export interface AssessmentFinding {
   recommendation: string
   guidance_source: string
   recommended_action: string
-  suggested_fix?: { original: string; replacement: string } | null
 }
 
 export interface AssessmentDetail

@@ -1118,7 +1118,7 @@ export default function AssessmentResultsScreen({
                 letterSpacing: '0.05em',
               }}
             >
-              Repository Profile & Languages
+              {'Repository Profile & Languages'}
             </div>
 
             <span

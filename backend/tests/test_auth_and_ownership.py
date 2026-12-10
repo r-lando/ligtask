@@ -189,18 +189,16 @@ def test_php_remediation_survives_upload_history_and_pdf(store, monkeypatch):
             if finding["rule_id"].endswith("echoed-request")
         }
         assert findings.keys() == originals.keys()
-        for filename in ("heading.php", "paragraph.php"):
-            fix = findings[filename]["suggested_fix"]
-            assert fix["original"] == originals[filename]
-            assert f"htmlspecialchars(${variables[filename]}," in fix["replacement"]
-        assert findings["link.php"]["suggested_fix"] is None
+        for finding in findings.values():
+            assert "suggested_fix" not in finding
+            assert "displays it as text" in finding["recommendation"]
         assert "allowed schemes" in findings["link.php"]["recommendation"]
 
         pdf = client.get(f"{path}/report.pdf")
         assert pdf.status_code == 200
         assert pdf.content.startswith(b"%PDF-")
-        assert pdf.content.count(b"Suggested replacement") == 2
-        assert b"$name" in pdf.content and b"$studentName" in pdf.content
+        assert b"Suggested replacement" not in pdf.content
+        assert b"How to address this finding" in pdf.content
 
 
 def test_per_user_active_limit_is_atomic_and_does_not_block_other_users(store):

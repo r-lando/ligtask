@@ -3,10 +3,12 @@ import subprocess
 import re
 from pathlib import Path
 
-from app.services.php_remediation import php_echo_remediation
-
-
 SEMGREP_TIMEOUT_SECONDS = 120
+EXPECTED_SKIP_REASONS = (
+    "semgrepignore_patterns_match",
+    "cli_include_flags_do_not_match",
+    "cli_exclude_flags_match",
+)
 
 SEMGREP_RULES_PATH = (
     Path(__file__).resolve().parents[2]
@@ -60,11 +62,16 @@ def scan_coverage(output):
     scanned = len(paths["scanned"]) if known else None
     skipped = paths.get("skipped", []) if isinstance(paths, dict) else []
     skipped_count = len(skipped) if isinstance(skipped, list) else 0
+    excluded_count = sum(
+        isinstance(target, dict) and target.get("reason") in EXPECTED_SKIP_REASONS
+        for target in skipped
+    ) if isinstance(skipped, list) else 0
+    unexplained_skip_count = skipped_count - excluded_count
     errors = output.get("errors", [])
     rules = output.get("skipped_rules", [])
     error_count = len(errors) if isinstance(errors, list) else 1
     rule_count = len(rules) if isinstance(rules, list) else 1
-    incomplete = (not known or skipped_count or error_count or rule_count
+    incomplete = (not known or unexplained_skip_count or error_count or rule_count
                   or not isinstance(skipped, list))
     if known and scanned == 0:
         status = "not_run"
@@ -80,8 +87,10 @@ def scan_coverage(output):
         details.append(f"Files checked: {scanned}.")
     else:
         details.append("The scanner did not report which files were checked.")
-    if skipped_count:
-        details.append(f"Files skipped: {skipped_count} (including exclusions or unsupported files).")
+    if excluded_count:
+        details.append(f"Files excluded by scan settings: {excluded_count}.")
+    if unexplained_skip_count:
+        details.append(f"Other files skipped: {unexplained_skip_count}.")
     if error_count:
         details.append(f"Scanner problems: {error_count}; some checks may not have finished.")
     if rule_count:
@@ -191,7 +200,9 @@ def run_semgrep(repository_path: Path):
         "results",
         [],
     ):
-        if (str(finding.get("check_id", "")).endswith("django-no-csrf-token")
+        if (str(finding.get("check_id", "")).endswith((
+                "django-no-csrf-token", "talged-django-session-cookie-httponly-disabled",
+            ))
                 and not django_evidence):
             excluded_framework_matches += 1
             continue
@@ -211,7 +222,8 @@ def run_semgrep(repository_path: Path):
                 ),
                 "match_start": [finding.get("start", {}).get("line"), finding.get("start", {}).get("col")],
                 "match_end": [finding.get("end", {}).get("line"), finding.get("end", {}).get("col")],
-                "suggested_fix": php_echo_remediation(finding, repository_path),
+                "rule_remediation": finding.get("extra", {}).get("metadata", {}).get("talged_remediation"),
+                "rule_cwe": finding.get("extra", {}).get("metadata", {}).get("cwe"),
                 "severity": finding.get(
                     "extra",
                     {},

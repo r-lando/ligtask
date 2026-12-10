@@ -202,6 +202,13 @@ def test_invalid_json_returns_controlled_failure(
 @pytest.mark.parametrize("metadata,status", [
     ({"paths": {"scanned": ["app.js"]}, "errors": [{"message": "PRIVATE source text"}]}, "partial"),
     ({"paths": {"scanned": ["app.js"], "skipped": [{"path": "PRIVATE/path"}]}}, "partial"),
+    ({"paths": {"scanned": ["app.js"], "skipped": [
+        {"reason": "semgrepignore_patterns_match", "path": "PRIVATE/path"},
+    ]}}, "completed"),
+    ({"paths": {"scanned": ["app.js"], "skipped": [
+        {"reason": "semgrepignore_patterns_match"},
+        {"reason": "analysis_failed_parser_or_internal_error"},
+    ]}}, "partial"),
     ({"paths": {"scanned": ["app.js"]}, "skipped_rules": [{"details": "PRIVATE"}]}, "partial"),
     ({"paths": {"scanned": []}}, "not_run"),
     ({}, "partial"),

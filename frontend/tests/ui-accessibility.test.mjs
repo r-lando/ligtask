@@ -49,7 +49,8 @@ test('saved results offer a read-only retry and readable finding details', async
   assert.match(results, /overflowWrap: 'anywhere'/)
   const details = await load('pages/FindingDetailScreen.tsx')
   assert.match(details, /title="What was found"/)
-  assert.match(details, /title="What to check or fix"/)
+  assert.match(details, /title="How to address this finding"/)
+  assert.doesNotMatch(details, /Copy replacement|suggested_fix/)
   assert.match(details, /title="Original scanner message"/)
 })
 

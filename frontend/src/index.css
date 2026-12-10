@@ -449,24 +449,6 @@ input { caret-color: #6534b6; }
   .interactive-card:hover { transform: none; }
   [style*="animation:"] { animation: none !important; }
 }
-.suggested-fix { margin-bottom: 16px; }
-.suggested-fix h3 { font-size: .875rem; margin: 12px 0 6px; }
-.suggested-fix pre {
-  margin: 0 0 12px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-surface-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.suggested-fix button {
-  padding: 8px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  color: var(--text-action);
-}
-.suggested-fix [role="status"] { margin-inline-start: 8px; font-size: .875rem; }
 .assessment-progress { display: grid; gap: 12px; }
 .assessment-progress-layout {
   display: grid;
