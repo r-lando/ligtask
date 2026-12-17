@@ -53,6 +53,7 @@ def test_run_semgrep_uses_frozen_local_ruleset(
     assert command[0] == "semgrep"
     assert "--config" in command
     assert command[command.index("--timeout") + 1] == str(semgrep_service.SEMGREP_RULE_TIMEOUT_SECONDS)
+    assert command[command.index("--max-target-bytes") + 1] == str(semgrep_service.SEMGREP_MAX_TARGET_BYTES)
 
     config_index = command.index("--config")
 
