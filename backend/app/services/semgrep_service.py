@@ -1,5 +1,8 @@
 import json
+import os
+import shutil
 import subprocess
+import sysconfig
 import re
 from pathlib import Path
 
@@ -18,6 +21,30 @@ SEMGREP_RULES_PATH = (
     / "semgrep_rules"
     / "v1"
 )
+
+
+def semgrep_command():
+    executable = "semgrep.exe" if os.name == "nt" else "semgrep"
+    installed = Path(sysconfig.get_path("scripts")) / executable
+    if installed.is_file():
+        return str(installed)
+    return shutil.which(executable) or "semgrep"
+
+
+def semgrep_available():
+    if not SEMGREP_RULES_PATH.is_dir():
+        return False
+    try:
+        result = subprocess.run(
+            [semgrep_command(), "--version"],
+            capture_output=True,
+            timeout=15,
+            check=False,
+            env={**os.environ, "SEMGREP_ENABLE_VERSION_CHECK": "0"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def has_django_evidence(repository_path):
@@ -119,7 +146,7 @@ def run_semgrep(repository_path: Path):
         )
 
     command = [
-        "semgrep",
+        semgrep_command(),
         "--config",
         str(SEMGREP_RULES_PATH),
         "--json",

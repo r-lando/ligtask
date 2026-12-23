@@ -1,9 +1,10 @@
+import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from app.api.auth import router as auth_router
 from app.api.recovery import router as recovery_router
 from app.services.auth_service import allowed_origins
@@ -11,6 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from app.services.job_service import AssessmentWorker, initialize_jobs
+from app.services.semgrep_service import semgrep_available
 
 from app.api.assessments import (
     router as assessments_router,
@@ -21,12 +23,16 @@ from app.services.database_service import (
 )
 
 
+logger = logging.getLogger(__name__)
 initialize_database()
 initialize_jobs()
 
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.semgrep_available = await run_in_threadpool(semgrep_available)
+    if not app.state.semgrep_available:
+        logger.warning("Semgrep is unavailable. Source-code analysis may be incomplete.")
     worker = AssessmentWorker()
     worker.start()
     try:
@@ -68,6 +74,11 @@ def root():
         "name": "TALGED",
         "status": "running",
     }
+
+
+@app.get("/health/scanners")
+def scanner_health(request: Request):
+    return {"semgrep_available": getattr(request.app.state, "semgrep_available", None)}
 
 
 @app.get("/health")

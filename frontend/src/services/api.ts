@@ -68,6 +68,10 @@ export async function getCurrentUser(): Promise<AuthUser> {
   return parseResponse<AuthUser>(await apiFetch(`${API_BASE_URL}/auth/me`))
 }
 
+export async function getScannerHealth(signal: AbortSignal): Promise<{ semgrep_available: boolean | null }> {
+  return parseResponse(await fetch(`${API_BASE_URL}/health/scanners`, { signal, cache: 'no-store' }))
+}
+
 export async function getAccountAgreement(signal?: AbortSignal): Promise<AccountAgreement> {
   return parseResponse(await apiFetch(`${API_BASE_URL}/auth/agreement`, { signal }))
 }
