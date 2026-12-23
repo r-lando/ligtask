@@ -10,6 +10,7 @@ import {
   getAssessments,
   getAssessment,
   getPendingJob,
+  getScannerHealth,
   waitForAssessment,
   type AssessmentJob,
 } from './services/api'
@@ -966,6 +967,21 @@ function ScanConfigScreen({
   assessmentInput: AssessmentInput | null
   onStartAssessment: () => void
 }) {
+  const [sourceCheck, setSourceCheck] = useState<'checking' | 'available' | 'unavailable' | 'unknown'>('checking')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getScannerHealth(controller.signal).then(
+      result => {
+        if (!controller.signal.aborted) {
+          setSourceCheck(result.semgrep_available == null ? 'unknown' : result.semgrep_available ? 'available' : 'unavailable')
+        }
+      },
+      () => { if (!controller.signal.aborted) setSourceCheck('unknown') },
+    )
+    return () => controller.abort()
+  }, [])
+
   if (!assessmentInput) {
     return (
       <div style={{ flex: 1, padding: 'var(--page-padding, 40px 48px)', overflowY: 'auto' }}>
@@ -1168,7 +1184,7 @@ function ScanConfigScreen({
               lineHeight: 1.6,
             }}
           >
-            These mechanisms form the current TALGED assessment pipeline and run automatically as part of the repository assessment.
+            TALGED runs these checks automatically when you start the assessment.
           </p>
 
           <div
@@ -1179,7 +1195,7 @@ function ScanConfigScreen({
               gap: 12,
             }}
           >
-            {ASSESSMENT_CHECKS.map((check) => (
+            {ASSESSMENT_CHECKS.map((check, index) => (
               <div
                 key={check.label}
                 style={{
@@ -1192,7 +1208,7 @@ function ScanConfigScreen({
                   border: '1px solid var(--border)',
                 }}
               >
-                <CheckIcon />
+                <CheckIcon checked={index !== 0 || sourceCheck === 'available'} />
 
                 <div>
                   <div
@@ -1214,6 +1230,13 @@ function ScanConfigScreen({
                     }}
                   >
                     {check.desc}
+                    {index === 0 && sourceCheck !== 'available' && (
+                      <p role="status" style={{ margin: '6px 0 0', color: sourceCheck === 'unavailable' ? '#a52236' : undefined }}>
+                        {sourceCheck === 'unavailable'
+                          ? 'Source-code scanner unavailable. You can still run the other checks. Contact your administrator to restore Semgrep.'
+                          : sourceCheck === 'checking' ? 'Checking scanner availability…' : 'Could not verify scanner availability.'}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
