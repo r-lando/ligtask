@@ -124,7 +124,7 @@ def test_missing_ruleset_returns_controlled_failure(
     assert result["findings_count"] == 0
     assert (
         result["error"]
-        == "Semgrep ruleset is unavailable."
+        == "Source code was not checked because Semgrep's rules were unavailable."
     )
 
 
@@ -252,6 +252,27 @@ def test_malformed_result_is_a_controlled_failure(monkeypatch, tmp_path, output)
     monkeypatch.setattr(semgrep_service.subprocess, "run",
                         lambda *args, **kwargs: CompletedProcessStub(stdout=json.dumps(output)))
     assert semgrep_service.run_semgrep(tmp_path)["success"] is False
+
+
+def test_size_skip_explains_partial_coverage_without_revealing_paths():
+    status, note, _ = semgrep_service.scan_coverage({"paths": {
+        "scanned": ["app.js"],
+        "skipped": [{"path": "private.js", "reason": "exceeded_size_limit"}],
+    }})
+    assert status == "partial"
+    assert "Files checked: 1." in note
+    assert "1 file was skipped for exceeding Semgrep's per-file size limit." in note
+    assert "private.js" not in note
+
+
+def test_missing_semgrep_explains_why_source_code_was_not_checked(monkeypatch, tmp_path):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(semgrep_service.subprocess, "run", missing)
+    assert semgrep_service.run_semgrep(tmp_path)["error"] == (
+        "Source code was not checked because Semgrep was unavailable."
+    )
 
 
 def test_real_scanner_reports_parse_errors_and_preserves_other_findings(tmp_path):

@@ -4,6 +4,7 @@ from app.services.pdf_report_service import (
 from app.services.report_service import (
     generate_assessment_html,
 )
+from app.services.semgrep_service import scan_coverage
 
 
 def test_pdf_shows_guidance_without_legacy_replacement():
@@ -46,6 +47,23 @@ def test_coverage_label_does_not_hide_failures_or_assume_zero_is_unchecked():
     assert mechanism_report_status("dependency", {"status": "completed", "findings_count": 0}) == "Completed"
     for status in ("failed", "partial"):
         assert mechanism_report_status("dependency", {"status": status, "note": "No software libraries were checked."}) == status.title()
+
+
+def test_pdf_preserves_sast_explanation_from_the_assessment():
+    from app.services.pdf_report_service import build_mechanism_status_table, create_styles
+
+    status, note, _ = scan_coverage({"paths": {
+        "scanned": ["app.js"], "skipped": [{"reason": "exceeded_size_limit"}],
+    }})
+    cases = [
+        {"status": status, "note": note},
+        {"status": "failed", "error": "Source code was not checked because Semgrep was unavailable."},
+    ]
+    for mechanism in cases:
+        assessment = make_sample_assessment()
+        assessment["mechanism_statuses"]["sast"] = {"scanner": "Semgrep", **mechanism}
+        table = build_mechanism_status_table(assessment, create_styles())
+        assert table._cellvalues[1][-1].getPlainText() == (mechanism.get("error") or mechanism["note"])
 
 
 def test_html_commit_provenance_and_legacy_labels_are_escaped(monkeypatch):
