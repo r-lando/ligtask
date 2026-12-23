@@ -96,19 +96,23 @@ def scan_coverage(output):
         isinstance(target, dict) and target.get("reason") in EXPECTED_SKIP_REASONS
         for target in skipped
     ) if isinstance(skipped, list) else 0
-    unexplained_skip_count = skipped_count - excluded_count
+    size_skip_count = sum(
+        isinstance(target, dict) and target.get("reason") == "exceeded_size_limit"
+        for target in skipped
+    ) if isinstance(skipped, list) else 0
+    other_skip_count = skipped_count - excluded_count - size_skip_count
     errors = output.get("errors", [])
     rules = output.get("skipped_rules", [])
     error_count = len(errors) if isinstance(errors, list) else 1
     rule_count = len(rules) if isinstance(rules, list) else 1
-    incomplete = (not known or unexplained_skip_count or error_count or rule_count
+    incomplete = (not known or size_skip_count or other_skip_count or error_count or rule_count
                   or not isinstance(skipped, list))
     if known and scanned == 0:
         status = "not_run"
         note = "No source files were checked by the code scanner. Zero findings does not mean the code is safe."
     elif incomplete:
         status = "partial"
-        note = "The code check was incomplete. Available findings are retained; unchecked code may contain other issues."
+        note = "Semgrep ran, but source-code coverage was incomplete. Findings from the checks that ran are included."
     else:
         status = "completed"
         note = "The code scanner finished checking its selected files. This does not establish coverage of every language or security issue."
@@ -119,8 +123,13 @@ def scan_coverage(output):
         details.append("The scanner did not report which files were checked.")
     if excluded_count:
         details.append(f"Files excluded by scan settings: {excluded_count}.")
-    if unexplained_skip_count:
-        details.append(f"Other files skipped: {unexplained_skip_count}.")
+    if size_skip_count:
+        files = "file was" if size_skip_count == 1 else "files were"
+        details.append(f"{size_skip_count} {files} skipped for exceeding Semgrep's per-file size limit.")
+    if other_skip_count:
+        details.append(f"Files skipped for other reasons: {other_skip_count}.")
+    if not isinstance(skipped, list):
+        details.append("The scanner did not report which files were skipped.")
     if error_count:
         details.append(f"Scanner problems: {error_count}; some checks may not have finished.")
     if rule_count:
@@ -142,7 +151,7 @@ def run_semgrep(repository_path: Path):
 
     if not SEMGREP_RULES_PATH.is_dir():
         return semgrep_failure(
-            "Semgrep ruleset is unavailable."
+            "Source code was not checked because Semgrep's rules were unavailable."
         )
 
     command = [
@@ -181,18 +190,12 @@ def run_semgrep(repository_path: Path):
 
     except FileNotFoundError:
         return semgrep_failure(
-            (
-                "Semgrep is not installed or "
-                "could not be found."
-            ),
+            "Source code was not checked because Semgrep was unavailable.",
         )
 
     except OSError:
         return semgrep_failure(
-            (
-                "Semgrep could not be started "
-                "by the assessment service."
-            ),
+            "Source code was not checked because TALGED could not start Semgrep.",
         )
 
     if result.returncode != 0:
